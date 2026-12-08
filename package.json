@@ -1,0 +1,70 @@
+{
+  "name": "solby",
+  "productName": "Solby",
+  "version": "0.1.0",
+  "description": "Solby — a calm browser that follows the sun. A sibling of Lobby.",
+  "main": "src/main/main.js",
+  "author": "Andrii",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "check": "node scripts/check.js",
+    "smoke": "node scripts/smoke.js",
+    "dist": "electron-builder --win nsis --publish never"
+  },
+  "dependencies": {
+    "@ghostery/adblocker-electron": "^2.20.3",
+    "koffi": "^3.4.1",
+    "tldts": "^7.6.6"
+  },
+  "devDependencies": {
+    "@fontsource-variable/onest": "^5.3.2",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "online.lobbyvoice.solby",
+    "productName": "Solby",
+    "copyright": "Solby",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "build/icon.png",
+      "package.json",
+      "!**/*.map"
+    ],
+    "asarUnpack": [
+      "**/*.node"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "artifactName": "Solby-Setup-${version}.${ext}",
+      "executableName": "Solby"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Solby",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "include": "build/installer.nsh",
+      "deleteAppDataOnUninstall": false
+    },
+    "publish": null
+  }
+}

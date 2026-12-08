@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' solby:; style-src 'self' 'unsafe-inline' solby:; font-src solby:; script-src 'self' solby:">
+<title>Can’t reach this page</title>
+<link rel="stylesheet" href="solby://assets/fonts.css">
+<link rel="stylesheet" href="page.css">
+</head>
+<body class="oops">
+<script src="solby://assets/icons.js"></script>
+<div class="box">
+  <svg class="ic" width="28" height="28" aria-hidden="true" style="color:#6E6880"><use href="#i-globe"></use></svg>
+  <h1 id="title">Solby can’t reach this page</h1>
+  <p id="why">The site didn’t answer.</p>
+  <div class="code" id="code"></div>
+  <button class="retry" id="retry"><svg class="ic" width="16" height="16" aria-hidden="true"><use href="#i-reload"></use></svg>Try again</button>
+</div>
+<script src="error.js"></script>
+</body>
+</html>
