@@ -16,7 +16,7 @@
   function sendLayout() {
     solby.send('layout', {
       sheet: rect($('sheet')),
-      anchors: { omni: rect($('omni')), site: rect($('site')), quiet: rect($('quiet')), menu: rect($('menubtn')), sky: rect($('skybtn')), dl: rect($('dl')), y: rect($('ybtn')), bar: rect($('bar')) }
+      anchors: { omni: rect($('omni')), site: rect($('site')), quiet: rect($('quiet')), menu: rect($('menubtn')), acct: rect($('acctbtn')), sky: rect($('skybtn')), dl: rect($('dl')), y: rect($('ybtn')), bar: rect($('bar')) }
     });
   }
   new ResizeObserver(sendLayout).observe($('sheet'));
@@ -70,6 +70,24 @@
     if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
 
+  // Signed out: a person icon and "Sign in". Signed in: the Google photo (or first letter), like Chrome.
+  let acctSig = '';
+  function drawAccount() {
+    const a = ST.account;
+    const sig = JSON.stringify(a);
+    if (sig === acctSig) return;
+    acctSig = sig;
+    const b = $('acctbtn');
+    const letter = a ? (a.name || a.email || 'G').trim().charAt(0).toUpperCase() : '';
+    b.classList.toggle('in', !!a);
+    b.title = a ? 'Google account' + (a.email ? ' · ' + a.email : '') : 'Sign in to Google';
+    b.setAttribute('aria-label', b.title);
+    b.innerHTML = !a ? '<svg class="ic" width="18" height="18" aria-hidden="true"><use href="#i-user"></use></svg><span id="acctlbl" class="hideS">Sign in</span>'
+      : a.photo ? '<img class="face" alt="" src="' + a.photo.replace(/"/g, '') + '">' : '<span class="face letter">' + letter.replace(/[<>&"]/g, '') + '</span>';
+    const img = b.querySelector('img');
+    if (img) img.onerror = () => { img.replaceWith(Object.assign(document.createElement('span'), { className: 'face letter', textContent: letter })); };
+  }
+
   function drawBar() {
     const t = active();
     const th = SolbyTheme.T[ST.sky.phase] || SolbyTheme.T.day;
@@ -110,10 +128,11 @@
 
     $('skyicon').setAttribute('href', '#i-' + (ST.match.on ? 'gamepad' : th.icon));
     $('skyname').textContent = ST.match.on ? 'Match' : th.name;
+    drawAccount();
     $('ycount').textContent = String(ST.yesterday.length);
     $('ybtn').setAttribute('aria-label', 'Rested yesterday, ' + ST.yesterday.length);
     const pop = ST.pop ? ST.pop.kind : '';
-    [['ybtn', 'y'], ['site', 'site'], ['quiet', 'quiet'], ['dl', 'dl'], ['skybtn', 'sky'], ['menubtn', 'menu']].forEach(([id, k]) => $(id).setAttribute('aria-expanded', pop === k ? 'true' : 'false'));
+    [['ybtn', 'y'], ['site', 'site'], ['quiet', 'quiet'], ['dl', 'dl'], ['skybtn', 'sky'], ['acctbtn', 'acct'], ['menubtn', 'menu']].forEach(([id, k]) => $(id).setAttribute('aria-expanded', pop === k ? 'true' : 'false'));
   }
 
   function drawSky() {
@@ -181,6 +200,7 @@
   $('dl').addEventListener('click', () => solby.send('pop', { kind: 'dl', anchor: rect($('dl')) }));
   $('skybtn').addEventListener('click', () => solby.send('pop', { kind: 'sky', anchor: rect($('skybtn')) }));
   $('menubtn').addEventListener('click', () => solby.send('pop', { kind: 'menu', anchor: rect($('menubtn')) }));
+  $('acctbtn').addEventListener('click', () => solby.send('pop', { kind: 'acct', anchor: rect($('acctbtn')) }));
 
   q.addEventListener('focus', () => {
     const t = active();
@@ -197,7 +217,12 @@
   });
   q.addEventListener('blur', () => { solby.send('omni:blur'); render(); });
 
-  solby.on('focus-omni', () => { q.focus(); q.select(); });
+  // From the new tab: focus, or carry on typing what was started there.
+  solby.on('focus-omni', (text) => {
+    q.focus();
+    if (text) { q.value = text; q.setSelectionRange(text.length, text.length); q.dispatchEvent(new Event('input')); } else q.select();
+  });
   solby.on('state', (s) => { ST = s; render(); });
+  solby.on('relayout', () => { sendLayout(); requestAnimationFrame(sendLayout); });
   sendLayout();
 })();

@@ -10,6 +10,8 @@ const tldts = require('tldts');
 const { JsonFile, History } = require('./store');
 const sun = require('./sun');
 const guard = require('./guard');
+const signin = require('./signin');
+const tiles = require('./tiles');
 const { Quiet } = require('./quiet');
 const { GameWatch } = require('./match');
 
@@ -30,7 +32,7 @@ if (process.env.SOLBY_USERDATA) app.setPath('userData', process.env.SOLBY_USERDA
 protocol.registerSchemesAsPrivileged([{ scheme: 'solby', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 if (!SMOKE && !app.requestSingleInstanceLock()) app.quit();
 
-let win = null, overlay = null, ses = null, quiet = null, games = null;
+let win = null, overlay = null, ses = null, quiet = null, games = null, UA = '';
 let settings = null, saved = null, hist = null;
 const S = {
   tabs: [], active: null, next: 1, ready: false,
@@ -121,7 +123,7 @@ function createWindow() {
   win.on('move', keep);
   win.on('maximize', broadcast);
   win.on('unmaximize', broadcast);
-  win.on('leave-full-screen', () => { if (S.fullscreen) { S.fullscreen = false; layout(); broadcast(); } });
+  win.on('leave-full-screen', () => { if (S.fullscreen) { S.fullscreen = false; exitPageFullscreen(); layout(); broadcast(); relayoutShell(); } });
   win.on('focus', () => { const t = activeTab(); if (t && t.slept && !S.match.on) wake(t); });
   win.on('closed', () => { win = null; });
 
@@ -182,6 +184,7 @@ function go(t, url) {
   t.blocked = null;
   t.error = null;
   t.url = url;
+  applySignin(t.view.webContents, url);
   t.view.webContents.loadURL(url).catch(() => {});
   broadcast();
 }
@@ -207,7 +210,8 @@ function wire(t, wc) {
   wc.on('did-start-loading', () => { t.loading = true; broadcast(); });
   wc.on('did-stop-loading', () => { t.loading = false; nav(t); broadcast(); });
   wc.on('did-start-navigation', (d) => { if (d.isMainFrame && !d.isSameDocument) { t.ads = 0; t.trk = 0; t.limited = false; } });
-  wc.on('did-navigate', (_e, url) => arrived(t, url, false));
+  watchSignin(wc);
+  wc.on('did-navigate', (_e, url) => { arrived(t, url, false); if (signin.isRejected(url)) signinRefused(wc, url); });
   wc.on('did-navigate-in-page', (_e, url, isMain) => { if (isMain) arrived(t, url, true); });
   wc.on('page-title-updated', (_e, title) => {
     if (t.blocked || isInternal(wc.getURL())) return;
@@ -216,7 +220,7 @@ function wire(t, wc) {
     save();
     broadcast();
   });
-  wc.on('page-favicon-updated', (_e, list) => { if (!t.blocked) { t.favicon = (list || [])[0] || null; save(); broadcast(); } });
+  wc.on('page-favicon-updated', (_e, list) => { if (!t.blocked) { t.favicon = (list || [])[0] || null; if (t.favicon) hist.favicon(t.url, t.favicon); save(); broadcast(); } });
   wc.on('audio-state-changed', (e) => { t.audible = !!e.audible; broadcast(); });
   wc.on('did-fail-load', (_e, code, desc, url, isMain) => {
     if (!isMain || code === -3 || t.blocked || isInternal(url)) return;
@@ -404,10 +408,25 @@ function layout() {
 }
 
 function setFullscreen(on) {
+  if (!on && !S.fullscreen) return;
   S.fullscreen = on;
   if (alive(win)) win.setFullScreen(on);
   layout();
   broadcast();
+  if (!on) relayoutShell();
+}
+
+// The frame measures itself only while it is visible; after a full-screen video it was covered,
+// so ask it to measure again once the page is back inside the sheet.
+function relayoutShell() {
+  if (!alive(win)) return;
+  [60, 400].forEach((ms) => setTimeout(() => { if (alive(win)) win.webContents.send('relayout'); }, ms));
+}
+
+function exitPageFullscreen() {
+  const t = activeTab();
+  const wc = t && t.view && t.view.webContents;
+  if (alive(wc)) wc.executeJavaScript('document.fullscreenElement ? document.exitFullscreen().catch(() => 0) : 0', true).catch(() => {});
 }
 
 function raiseOverlay() {
@@ -492,7 +511,7 @@ function closePop() {
 }
 
 function openPop(kind, anchor, data) {
-  const MODAL = new Set(['y', 'sky', 'menu', 'quiet', 'vol', 'site', 'dl']);
+  const MODAL = new Set(['y', 'sky', 'menu', 'quiet', 'vol', 'site', 'dl', 'acct']);
   if (S.pop && S.pop.kind === kind && kind !== 'suggest') { closePop(); return; }
   S.pop = { kind, mode: MODAL.has(kind) ? 'modal' : 'float', key: kind + (kind === 'suggest' || kind === 'find' ? '' : now()), anchor: anchor || null, data: data || {}, focus: kind !== 'suggest' };
   broadcast();
@@ -505,12 +524,47 @@ function toast(text, icon) {
   setTimeout(() => { if (S.toast && S.toast.id === id) { S.toast = null; broadcast(); } }, 2800);
 }
 
-function focusOmni() {
+function focusOmni(text) {
   if (!alive(win)) return;
   // Send the new state first, so the address bar shows the tab that is active now (empty for a new tab).
   if (bTimer) { clearTimeout(bTimer); bTimer = null; flush(); }
   win.webContents.focus();
-  win.webContents.send('focus-omni');
+  win.webContents.send('focus-omni', text || '');
+}
+
+// ---------- Google account (the account button) ----------
+// Signed in = Google's session cookie is in Solby. Name, address and photo come from the list of
+// signed-in accounts that Chrome reads too; if that list can't be read, the button still shows "signed in".
+let acctTimer = null;
+function refreshAccount() {
+  clearTimeout(acctTimer);
+  acctTimer = setTimeout(() => checkAccount().catch(() => {}), 500);
+}
+
+async function checkAccount() {
+  if (!ses) return;
+  const jar = await ses.cookies.get({ domain: 'google.com' }).catch(() => []);
+  if (!jar.some((c) => /^(SID|__Secure-1PSID|__Secure-3PSID)$/.test(c.name))) return setAccount(null);
+  let info = { name: '', email: '', photo: null, more: 0 };
+  try {
+    const r = await ses.fetch('https://accounts.google.com/ListAccounts?gpsia=1&source=ChromiumBrowser&json=standard', { credentials: 'include', cache: 'no-store' });
+    const j = JSON.parse((await r.text()).replace(/^\)\]\}'\s*/, ''));
+    const list = (Array.isArray(j) && Array.isArray(j[1]) ? j[1] : []).filter((a) => Array.isArray(a) && a[3]);
+    const a = list[0];
+    if (a) {
+      const photo = /^https:\/\/[a-z0-9.-]+\.googleusercontent\.com\//i.test(String(a[4] || '')) ? String(a[4]).replace(/=s\d+(-c)?$/, '') + '=s96-c' : null;
+      info = { name: String(a[2] || ''), email: String(a[3] || ''), photo, more: Math.max(0, list.length - 1) };
+    }
+  } catch (e) { /* the button still knows you are signed in */ }
+  setAccount(info);
+}
+
+function setAccount(a) {
+  const key = JSON.stringify(a);
+  if (key === S.accountKey) return;
+  S.accountKey = key;
+  S.account = a;
+  broadcast();
 }
 
 // ---------- state for the renderers ----------
@@ -557,7 +611,7 @@ function snapshot() {
   const perm = t && S.perms.find((p) => p.tabId === t.id);
   const day = today();
   return {
-    now: n, version: app.getVersion(), platform: process.platform,
+    now: n, version: app.getVersion(), platform: process.platform, account: S.account || null,
     tabs: S.tabs.map((x) => pub(x, n)), activeId: S.active,
     yesterday: saved.data.yesterday.map((y) => ({ id: y.id, title: y.title, url: y.url, host: hostOf(y.url), favicon: y.favicon })),
     sky: sky(n), places: Object.keys(sun.PLACES).map((k) => ({ key: k, name: sun.PLACES[k].name })),
@@ -722,8 +776,10 @@ function navAct(a) {
   const t = activeTab();
   if (!t || !t.view) return;
   const wc = t.view.webContents;
-  if (a === 'back' && wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack();
-  else if (a === 'fwd' && wc.navigationHistory.canGoForward()) wc.navigationHistory.goForward();
+  const H = wc.navigationHistory;
+  const step = (d) => { const e = H.getEntryAtIndex(H.getActiveIndex() + d); if (e) applySignin(wc, e.url); };
+  if (a === 'back' && H.canGoBack()) { step(-1); H.goBack(); }
+  else if (a === 'fwd' && H.canGoForward()) { step(1); H.goForward(); }
   else if (a === 'stop') wc.stop();
   else if (a === 'reload' || a === 'hard') {
     if (t.blocked) go(t, t.url);
@@ -754,6 +810,7 @@ function handleKey(i, from) {
   if (c && i.shift && k === 'm') return act(() => (S.match.on ? exitMatch() : enterMatch('manual')));
   if (from === 'page' && (k === 'f12' || (c && i.shift && k === 'i'))) return act(() => { const t = activeTab(); if (t && t.view) t.view.webContents.openDevTools({ mode: 'detach' }); });
   if (from === 'page' && c && k === 'p') return act(() => { const t = activeTab(); if (t && t.view) t.view.webContents.print(); });
+  if (k === 'escape' && S.fullscreen) return act(() => { exitPageFullscreen(); setFullscreen(false); });
   if (k === 'escape' && S.pop && from !== 'shell') return act(closePop);
   return false;
 }
@@ -799,16 +856,76 @@ function wirePopup(pw) {
   pw.setMenuBarVisibility(false);
   const wc = pw.webContents;
   const title = () => { if (!pw.isDestroyed()) pw.setTitle((hostOf(wc.getURL()) || 'Solby') + ' — Solby'); };
-  wc.on('did-navigate', title);
+  wc.on('did-navigate', (_e, url) => { title(); if (signin.isRejected(url)) signinRefused(wc, url); });
+  watchSignin(wc);
   wc.on('page-title-updated', (e) => { e.preventDefault(); title(); });
   wc.setWindowOpenHandler((d) => { addTab({ url: d.url }); return { action: 'deny' }; });
+}
+
+// ---------- Google sign-in (see signin.js) ----------
+const signinWc = new Map(); // webContents id → 'chromeless' | 'firefox' while it shows Google's sign-in host
+const signinMode = () => (settings.data.googleUa === 'firefox' ? 'firefox' : 'chromeless');
+const signinUA = (mode) => (mode === 'firefox' ? signin.firefox(process.platform, now()) : signin.chromeless(UA));
+
+// The name a page sees (navigator.userAgent) and the name its requests carry must match.
+// Chromium reloads the page when the name changes during a load, so Solby changes it only between loads:
+// right before its own loadURL, or by restarting a link or redirect that crosses the sign-in boundary.
+function applySignin(wc, url) {
+  if (!alive(wc)) return;
+  const want = signin.isSignin(url) ? signinUA(signinMode()) : UA;
+  if (wc.getUserAgent() !== want) wc.setUserAgent(want);
+}
+
+function watchSignin(wc) {
+  const underSigninName = () => wc.getUserAgent() !== UA;
+  const restart = (e, url) => { e.preventDefault(); setImmediate(() => { if (alive(wc)) { applySignin(wc, url); wc.loadURL(url).catch(() => {}); } }); };
+  // Into the sign-in page: links there are plain GETs, so restart them under the sign-in name.
+  // Out of it to Google's own services (Gmail, YouTube): plain GETs too, restart them under the usual name.
+  // Out of it to any other site: a form may be posting the sign-in result (Sign in with Google), so let it go.
+  wc.on('will-navigate', (e) => {
+    const into = signin.isSignin(e.url);
+    if (into ? !underSigninName() : underSigninName() && signin.isGoogleService(e.url)) restart(e, e.url);
+  });
+  // Redirects crossing the boundary (Gmail → sign-in, sign-in → Gmail) are GETs: restart them both ways.
+  wc.on('will-redirect', (e) => { if (e.isMainFrame && signin.isSignin(e.url) !== underSigninName()) restart(e, e.url); });
+  // Requests of the page follow the page that is shown.
+  wc.on('did-navigate', (_e, url) => { if (signin.isSignin(url)) signinWc.set(wc.id, signinMode()); else signinWc.delete(wc.id); });
+  // A page that left the sign-in host by itself gets the usual name back once it has loaded.
+  wc.on('did-stop-loading', () => applySignin(wc, wc.getURL()));
+  wc.once('destroyed', () => signinWc.delete(wc.id));
+}
+
+// Google showed "Couldn't sign you in": try once more looking like Firefox, then just explain.
+function signinRefused(wc, url) {
+  if (settings.data.googleUa !== 'firefox') {
+    settings.data.googleUa = 'firefox';
+    settings.save();
+    toast('Google didn’t accept Solby. Trying again in Firefox mode…', 'i-shield');
+    const next = signin.retryUrl(url);
+    setTimeout(() => { if (alive(wc)) { applySignin(wc, next); wc.loadURL(next); } }, 600);
+  } else {
+    toast('Google refused this sign-in again. Wait a few minutes and try once more.', 'i-info');
+  }
 }
 
 // ---------- session: protocol, permissions, downloads, quiet ----------
 function setupSession() {
   ses = session.fromPartition(PARTITION);
-  const ua = app.userAgentFallback.replace(/ (Electron|solby|Solby)\/\S+/g, '');
-  ses.setUserAgent(ua);
+  UA = signin.reduceUA(app.userAgentFallback);
+  ses.setUserAgent(UA);
+  ses.cookies.on('changed', (_e, c) => { if (/(^|\.)google\.com$/.test(String(c.domain || '')) && /SID$/.test(c.name)) refreshAccount(); });
+  // Google's sign-in host gets the sign-in name in the request headers too (main document and its own requests).
+  ses.webRequest.onBeforeSendHeaders({ urls: signin.hookUrls() }, (d, cb) => {
+    const mode = d.resourceType === 'mainFrame' ? (signin.isSignin(d.url) ? signinMode() : null) : signinWc.get(d.webContentsId) || null;
+    if (!mode) return cb({});
+    const h = {};
+    for (const [k, v] of Object.entries(d.requestHeaders)) {
+      if (/^user-agent$/i.test(k) || (mode === 'firefox' && /^sec-ch-ua/i.test(k))) continue;
+      h[k] = v;
+    }
+    h['User-Agent'] = signinUA(mode);
+    cb({ requestHeaders: h });
+  });
   try { ses.setSpellCheckerLanguages(['en-US']); } catch (e) { /* no dictionary */ }
   ses.registerPreloadScript({ type: 'frame', id: 'solby-page', filePath: path.join(SRC, 'preload', 'page.js') });
 
@@ -964,6 +1081,8 @@ function onPage(channel, fn, invoke) {
 
 function setupIpc() {
   on('layout', (d) => {
+    // While a video is full screen the frame is hidden, so what it measures is not the sheet: keep the last real one.
+    if (S.fullscreen) return;
     if (d && d.sheet) S.sheet = d.sheet;
     if (d && d.anchors) S.anchors = d.anchors;
     layout();
@@ -998,6 +1117,20 @@ function setupIpc() {
   on('omni:pick', (i) => { if (S.pop && S.pop.kind === 'suggest') pickSuggestion(S.pop.data.items[i]); });
   on('omni:blur', () => setTimeout(() => { if (S.pop && S.pop.kind === 'suggest') closePop(); }, 180));
   on('pop', (d) => openPop(d.kind, d.anchor, d.data));
+  on('acct', (d) => {
+    const a = d && d.action;
+    const URLS = {
+      signin: 'https://accounts.google.com/ServiceLogin?continue=' + encodeURIComponent('https://myaccount.google.com/'),
+      gmail: 'https://mail.google.com/mail/', youtube: 'https://www.youtube.com/', drive: 'https://drive.google.com/',
+      manage: 'https://myaccount.google.com/', signout: 'https://accounts.google.com/Logout?continue=' + encodeURIComponent('https://www.google.com/')
+    };
+    closePop();
+    if (URLS[a]) return addTab({ url: URLS[a] });
+    if (a === 'lobby') {
+      const t = S.tabs.find((x) => hostOf(x.url) === hostOf(LOBBY_URL));
+      if (t) select(t.id); else addTab({ url: LOBBY_URL, title: 'Lobby', pinned: true });
+    }
+  });
   on('pop:close', () => closePop());
   on('overlay:size', (r) => { if (r && r.key === S.layerKey) { overlayAttach(r); if (r.focus) overlay.webContents.focus(); } });
   on('win', (a) => {
@@ -1078,7 +1211,19 @@ function setupIpc() {
   // internal pages (solby://)
   onPage('page:today', (_d, e) => todayData(e.sender), true);
   onPage('page:info', (_d, e) => { const t = byWc.get(e.sender.id); return t ? { url: t.url, host: hostOf(t.url), blocked: t.blocked || null, error: t.error || null, phase: sky(now()).phase } : null; }, true);
-  onPage('page:focus', () => focusOmni());
+  onPage('page:focus', (text) => focusOmni(typeof text === 'string' ? text.slice(0, 200) : ''));
+  onPage('page:go', (d, e) => {
+    const url = d && typeof d.url === 'string' ? d.url : '';
+    if (!/^https?:\/\//i.test(url)) return;
+    const t = byWc.get(e.sender.id);
+    if (d.tab || !t) addTab({ url }); else go(t, url);
+  });
+  onPage('page:hide', (origin) => {
+    if (typeof origin !== 'string' || !/^https?:\/\//.test(origin)) return;
+    settings.data.hiddenSites = [...new Set([...(settings.data.hiddenSites || []), origin])].slice(-200);
+    settings.save();
+  });
+  onPage('page:yesterday', () => openPop('y', S.anchors.y));
   onPage('page:open', (id) => select(id));
   onPage('page:restore', (id) => restore(id));
   onPage('page:retry', (_d, e) => { const t = byWc.get(e.sender.id); if (t) { const u = t.error ? t.error.url : t.url; t.error = null; go(t, u); } });
@@ -1093,8 +1238,9 @@ function todayData() {
   const d = sun.day(n, settings.data.place);
   return {
     now: n, phase: sky(n).phase, pick: settings.data.skyPick, place: d.place.name, rise: d.rise, set: d.set, start: d.start, end: d.end,
-    dots: S.tabs.filter((t) => !isInternal(t.url) && t.opened >= d.start && t.opened <= n).map((t) => ({ id: t.id, title: t.title, favicon: t.favicon, at: t.opened, host: hostOf(t.url) })),
-    yesterday: saved.data.yesterday.slice(0, 8).map((y) => ({ id: y.id, title: y.title, host: hostOf(y.url), favicon: y.favicon })),
+    tiles: tiles.top(hist.data.items, { now: n, hidden: settings.data.hiddenSites || [], limit: 10 }),
+    engine: (ENGINES[settings.data.search] || ENGINES.google).name,
+    yesterday: saved.data.yesterday.length,
     rest: settings.data.rest, quiet: { ads: today().ads, trk: today().trk, on: settings.data.quietOn }
   };
 }
@@ -1129,13 +1275,46 @@ function smoke() {
   };
   (async () => {
     await wait(4000);
+    if (process.env.SOLBY_SIGNIN_TEST) {
+      // Google sign-in mechanics against a local stand-in (SOLBY_SIGNIN_TEST=127.0.0.1:port).
+      const host = process.env.SOLBY_SIGNIN_TEST, port = host.split(':')[1];
+      const look = async (name, t) => {
+        const wc = t.view.webContents;
+        const js = await wc.executeJavaScript('JSON.stringify({ ua: navigator.userAgent, uad: !!navigator.userAgentData })').catch((e) => e.message);
+        log.push({ name, url: wc.getURL(), wcUA: wc.getUserAgent(), js, mode: settings.data.googleUa || 'chromeless' });
+      };
+      const t = addTab({ url: 'http://localhost:' + port + '/start' });
+      await wait(1500); await look('start', t);
+      go(t, 'http://' + host + '/signin'); await wait(2000); await look('signin', t);
+      go(t, 'http://localhost:' + port + '/after'); await wait(1500); await look('after', t);
+      go(t, 'http://' + host + '/v3/signin/rejected?continue=' + encodeURIComponent('https://mail.google.com/mail/')); await wait(3500); await look('retried', t);
+      await t.view.webContents.executeJavaScript("location.href = 'http://localhost:" + port + "/clicked'"); await wait(1500); await look('clicked', t);
+      go(t, 'http://localhost:' + port + '/mail'); await wait(1500); await look('mail', t);
+      go(t, 'http://localhost:' + port + '/go-in'); await wait(1800); await look('redir-in', t);
+      await t.view.webContents.executeJavaScript("location.href = 'http://" + host + "/go-out'"); await wait(1800); await look('redir-out', t);
+      fs.writeFileSync(out, JSON.stringify({ log }, null, 1));
+      app.quit();
+      return;
+    }
+    if (!hist.data.items.length) {
+      const seed = [['https://mail.google.com/mail/u/0/', 'Inbox - Gmail', 9], ['https://www.youtube.com/', 'YouTube', 8], ['https://github.com/LGF5411/lobby', 'LGF5411/lobby', 6],
+        ['https://app.lobby-voice.online/', 'Lobby', 6], ['https://store.steampowered.com/', 'Welcome to Steam', 5], ['https://www.err.ee/', 'ERR uudised', 4],
+        ['https://bolt.eu/et-ee/', 'Bolt', 3], ['https://www.figma.com/files', 'Figma', 3], ['https://en.wikipedia.org/wiki/Tallinn', 'Tallinn - Wikipedia', 2], ['https://www.rimi.ee/', 'Rimi', 2]];
+      seed.forEach(([u, t, v]) => hist.data.items.push({ u, t, v, l: now() - v * 3600000 }));
+      S.tabs.forEach((t) => { if (t.view && isInternal(t.view.webContents.getURL())) t.view.webContents.send('solby:refresh'); });
+      await wait(800);
+    }
     await step('01-today', null, 0);
     await step('02-menu', () => openPop('menu', S.anchors.menu));
     await step('03-quiet', () => { closePop(); openPop('quiet', S.anchors.quiet); });
     await step('04-sky', () => { closePop(); openPop('sky', S.anchors.sky); });
+    await step('04b-acct', () => { closePop(); openPop('acct', S.anchors.acct); });
+    await step('04c-acct-in', () => { closePop(); setAccount({ name: 'Andrii', email: 'andrii.example@gmail.com', photo: null, more: 0 }); openPop('acct', S.anchors.acct); });
     await step('05-suggest', () => { closePop(); return shell("(() => { const q = document.getElementById('q'); q.focus(); q.value = 'steam'; q.dispatchEvent(new Event('input')); return 1; })()"); });
     await step('06-guard', () => { closePop(); return shell("document.getElementById('q').blur()").then(() => { const t = activeTab(); go(t, 'https://steamcommunlty.com/tradeoffer/new'); }); }, 2200);
     await step('07-page', () => addTab({ url: testPage }), 2500);
+    await step('07b-fullscreen', () => { setAccount(null); const wc = activeTab().view.webContents; return wc.executeJavaScript('document.documentElement.requestFullscreen().then(() => 1, (e) => e.message)', true); }, 2000);
+    await step('07c-left-fullscreen', () => activeTab().view.webContents.executeJavaScript('document.exitFullscreen().then(() => 1, (e) => e.message)', true), 2000);
     await step('08-site', () => openPop('site', S.anchors.site));
     await step('09-error', () => { closePop(); addTab({ url: 'https://unreachable.solby.invalid/' }); }, 3000);
     await step('10-match', () => enterMatch('manual'), 2500);
@@ -1169,8 +1348,9 @@ function smoke() {
 // ---------- app ----------
 app.whenReady().then(() => {
   loadStores();
-  app.userAgentFallback = app.userAgentFallback.replace(/ (Electron|solby|Solby)\/\S+/g, '');
+  app.userAgentFallback = signin.reduceUA(app.userAgentFallback);
   setupSession();
+  refreshAccount();
   setupIpc();
   createWindow();
   restoreSession();

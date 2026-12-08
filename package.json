@@ -1,7 +1,7 @@
 {
   "name": "solby",
   "productName": "Solby",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "description": "Solby — a calm browser that follows the sun. A sibling of Lobby.",
   "main": "src/main/main.js",
   "author": "Andrii",

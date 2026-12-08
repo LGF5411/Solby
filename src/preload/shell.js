@@ -5,9 +5,9 @@ const { contextBridge, ipcRenderer } = require('electron');
 const SEND = new Set([
   'layout', 'tab:new', 'tab:select', 'tab:close', 'tab:pin', 'nav', 'omni:input', 'omni:hi', 'omni:enter', 'omni:blur', 'omni:pick',
   'pop', 'pop:close', 'overlay:size', 'win', 'yesterday:restore', 'sky:set', 'place:set', 'search:set', 'quiet:toggle', 'quiet:support',
-  'vol:set', 'match', 'match:auto', 'rest:toggle', 'summary:close', 'dl', 'perm', 'site:reset', 'guard', 'find', 'find:close', 'zoom', 'devtools', 'default-browser'
+  'vol:set', 'match', 'match:auto', 'rest:toggle', 'summary:close', 'dl', 'perm', 'site:reset', 'guard', 'find', 'find:close', 'zoom', 'devtools', 'default-browser', 'acct'
 ]);
-const ON = new Set(['state', 'focus-omni']);
+const ON = new Set(['state', 'focus-omni', 'relayout']);
 
 contextBridge.exposeInMainWorld('solby', {
   send(channel, data) { if (SEND.has(channel)) ipcRenderer.send(channel, data); },

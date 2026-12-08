@@ -8,7 +8,8 @@
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const icon = (id, size, extra) => '<svg class="ic" width="' + size + '" height="' + size + '" aria-hidden="true"' + (extra ? ' style="' + extra + '"' : '') + '><use href="#' + id + '"></use></svg>';
   const bug = (size) => '<svg width="' + (size || 16) + '" height="' + (size || 16) + '" aria-hidden="true" style="flex:none"><use href="#f-lobby"></use></svg>';
-  const check = '<svg class="ic chk" width="15" height="15" aria-hidden="true"><use href="#i-check"></use></svg>';
+  const check = '<svg class="ic chk" width="16" height="16" aria-hidden="true"><use href="#i-check"></use></svg>'; // picked one of several
+  const sw = '<span class="sw" aria-hidden="true"></span>'; // on/off
   const fav = (t) => (t.favicon ? '<img class="fav16" src="' + esc(t.favicon) + '" alt="">' : icon('i-globe', 16));
   const pad = (n) => String(n).padStart(2, '0');
   const clock = (ms) => { const d = new Date(ms); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
@@ -25,7 +26,7 @@
 
   function place(w0, a, lead) {
     const W = ST.win.w;
-    const w = Math.min(w0, W - 24);
+    const w = Math.min(Math.round(w0 * 1.18), W - 24); // cards are roomier than their base widths
     const cx = a ? a.x + a.w / 2 : W / 2;
     const left = Math.round(Math.max(12, Math.min(W - w - 12, lead ? cx - 32 : cx - w / 2)));
     const top = Math.round((a ? a.y + a.h : 90) + 9);
@@ -33,7 +34,7 @@
     return { w, left, top, stem };
   }
 
-  const row = (a, v, ico, label, extra, pressed) => '<button class="hov mrow" data-a="' + a + '"' + (v != null ? ' data-v="' + esc(v) + '"' : '') + (pressed != null ? ' aria-pressed="' + pressed + '"' : '') + '>' + ico + label + (extra || '') + '</button>';
+  const row = (a, v, ico, label, extra, pressed) => '<button class="hov mrow' + (label.indexOf('class="two"') >= 0 ? ' tall' : '') + '" data-a="' + a + '"' + (v != null ? ' data-v="' + esc(v) + '"' : '') + (pressed != null ? ' aria-pressed="' + pressed + '"' : '') + '>' + ico + label + (extra || '') + '</button>';
   const two = (t1, t2) => '<span class="two"><span class="t1">' + t1 + '</span><small>' + t2 + '</small></span>';
 
   // ---------- layers ----------
@@ -89,25 +90,51 @@
       const t = activeTab();
       const zoom = t ? t.zoom : 100;
       const m = ST.match;
+      const key = (k) => '<kbd>' + k + '</kbd>';
+      const title = (txt) => '<div class="glabel">' + txt + '</div>';
       return {
-        w: 320, anchor: ST.anchors.menu, label: 'Settings and more', sig: JSON.stringify([m.on, m.auto, ST.quiet.on, ST.rest, ST.search, zoom, ST.yesterday.length, ST.downloads.length]),
-        html: '<div style="padding:6px">' +
-          row('new', null, icon('i-plus', 16), '<span style="flex:1">New tab</span>', '<small style="font-size:12px;color:var(--sub)">Ctrl+T</small>') +
-          row('open-y', null, icon('i-history', 16), '<span style="flex:1">Rested yesterday</span>', '<small style="font-size:12px;color:var(--sub)">' + ST.yesterday.length + '</small>') +
-          (ST.downloads.length ? row('open-dl', null, icon('i-download', 16), '<span style="flex:1">Downloads</span>', '<small style="font-size:12px;color:var(--sub)">' + ST.downloads.length + '</small>') : '') +
-          '<div class="sep2"></div>' +
-          '<button class="hov mrow tall" data-a="' + (m.on ? 'match-end' : 'match-start') + '">' + icon('i-gamepad', 16) + two(m.on ? 'End Match mode' : 'Match mode', m.on ? 'Tabs wake up, downloads continue' : 'Tabs sleep while you play · Ctrl+Shift+M') + icon('i-arrow', 15) + '</button>' +
-          row('match-auto', null, icon('i-monitor', 16), '<span style="flex:1">' + (m.watch ? 'Start it when a game goes full screen' : 'Start it with a full-screen game (Windows)') + '</span>', check, m.auto) +
-          row('quiet', null, icon('i-shield', 16), '<span style="flex:1">Quiet — block ads and trackers</span>', check, ST.quiet.on) +
-          row('rest', null, icon('i-moon', 16), '<span style="flex:1">Rest faded tabs at 04:00</span>', check, ST.rest) +
-          '<div class="sep2"></div>' +
-          '<div style="padding:4px 10px 0;font-size:12px;color:var(--sub)">Search with</div><div class="seg">' +
+        w: 340, anchor: ST.anchors.menu, label: 'Settings and more', sig: JSON.stringify([m.on, m.auto, ST.quiet.on, ST.rest, ST.search, zoom, ST.yesterday.length, ST.downloads.length]),
+        html: '<div class="pad">' +
+          row('new', null, icon('i-plus', 18), '<span style="flex:1">New tab</span>', key('Ctrl+T')) +
+          row('open-y', null, icon('i-history', 18), '<span style="flex:1">Rested yesterday</span>', '<span class="count">' + ST.yesterday.length + '</span>') +
+          (ST.downloads.length ? row('open-dl', null, icon('i-download', 18), '<span style="flex:1">Downloads</span>', '<span class="count">' + ST.downloads.length + '</span>') : '') +
+          '<div class="sep2"></div>' + title('While you play') +
+          '<button class="hov mrow tall" data-a="' + (m.on ? 'match-end' : 'match-start') + '">' + icon('i-gamepad', 18) + two(m.on ? 'End match mode' : 'Start match mode', m.on ? 'Tabs wake up, downloads continue' : 'Tabs sleep, Lobby stays on') + key('Ctrl+Shift+M') + '</button>' +
+          row('match-auto', null, icon('i-monitor', 18), two('Start it by itself', m.watch ? 'When a game goes full screen' : 'When a game goes full screen (Windows)'), sw, m.auto) +
+          '<div class="sep2"></div>' + title('Calm and safe') +
+          row('quiet', null, icon('i-shield', 18), two('Quiet', 'Blocks ads and trackers'), sw, ST.quiet.on) +
+          row('rest', null, icon('i-moon', 18), two('Rest faded tabs', 'Every night at 04:00, into Yesterday'), sw, ST.rest) +
+          '<div class="sep2"></div>' + title('Search with') + '<div class="seg">' +
           ST.engines.map((e) => '<button class="hov" data-a="search" data-v="' + e.key + '" aria-pressed="' + (ST.search === e.key) + '">' + esc(e.name) + '</button>').join('') + '</div>' +
-          (t && !t.internal ? '<div class="mrow">' + icon('i-search', 16) + '<span style="flex:1">Zoom</span><button class="hov qbtn" style="width:32px;height:30px;padding:0;justify-content:center" data-a="zoom" data-v="-0.5" aria-label="Zoom out">' + icon('i-min', 14) + '</button><span style="width:46px;text-align:center;font-size:13px;font-variant-numeric:tabular-nums">' + zoom + '%</span><button class="hov qbtn" style="width:32px;height:30px;padding:0;justify-content:center" data-a="zoom" data-v="0.5" aria-label="Zoom in">' + icon('i-plus', 14) + '</button></div>' : '') +
+          (t && !t.internal ? '<div class="mrow">' + icon('i-search', 18) + '<span style="flex:1">Zoom</span><button class="hov qbtn sq" data-a="zoom" data-v="-0.5" aria-label="Zoom out">' + icon('i-min', 16) + '</button><span class="zoomv">' + zoom + '%</span><button class="hov qbtn sq" data-a="zoom" data-v="0.5" aria-label="Zoom in">' + icon('i-plus', 16) + '</button></div>' : '') +
           '<div class="sep2"></div>' +
-          (ST.platform === 'win32' ? row('default', null, icon('i-globe', 16), '<span style="flex:1">Make Solby your default browser</span>', icon('i-ext', 14, 'color:var(--sub)')) : '') +
-          row('devtools', null, icon('i-chip', 16), '<span style="flex:1">Developer tools</span>', '<small style="font-size:12px;color:var(--sub)">F12</small>') +
-          '<div class="mrow" style="color:var(--sub);font-size:12.5px"><svg width="18" height="18" aria-hidden="true"><use href="#f-solby"></use></svg><span style="flex:1">Solby ' + esc(ST.version) + ' · a sibling of Lobby</span></div></div>'
+          (ST.platform === 'win32' ? row('default', null, icon('i-globe', 18), '<span style="flex:1">Make Solby your default browser</span>', icon('i-ext', 15, 'color:var(--sub)')) : '') +
+          row('devtools', null, icon('i-chip', 18), '<span style="flex:1">Developer tools</span>', key('F12')) +
+          '<div class="mrow about"><svg width="18" height="18" aria-hidden="true"><use href="#f-solby"></use></svg><span style="flex:1">Solby ' + esc(ST.version) + ' · a sibling of Lobby</span></div></div>'
+      };
+    },
+
+    acct() {
+      const a = ST.account;
+      const lobby = '<div class="sep2"></div><div class="glabel">Lobby</div>' + row('acct', 'lobby', bug(18), two('Open Lobby', 'Voice chat for your team, pinned in Solby'), icon('i-arrow', 16, 'color:var(--sub)'));
+      if (!a) {
+        return {
+          w: 340, anchor: ST.anchors.acct, label: 'Google account', sig: 'out',
+          html: '<div class="pad"><div class="head">' + icon('i-user', 20) + 'Google account</div>' +
+            '<p class="lead">Sign in once, and Gmail, YouTube and Drive open signed in. Your password goes only to Google; Solby never sees it.</p>' +
+            '<div class="acts" style="border-top:0;padding-top:2px"><button class="pbtn" data-a="acct" data-v="signin">' + icon('i-user', 17) + 'Sign in to Google</button></div>' + lobby + '</div>'
+        };
+      }
+      const letter = (a.name || a.email || 'G').trim().charAt(0).toUpperCase();
+      const face = a.photo ? '<img class="face" alt="" src="' + esc(a.photo) + '">' : '<span class="face letter">' + esc(letter) + '</span>';
+      return {
+        w: 340, anchor: ST.anchors.acct, label: 'Google account', sig: JSON.stringify(a),
+        html: '<div class="pad"><div class="who">' + face + '<span class="two"><span class="t1">' + esc(a.name || 'Google account') + '</span><small>' + esc(a.email || 'Signed in') + (a.more ? ' · and ' + a.more + ' more' : '') + '</small></span></div>' +
+          row('acct', 'gmail', icon('i-mail', 18), '<span style="flex:1">Gmail</span>') +
+          row('acct', 'youtube', icon('i-play', 18), '<span style="flex:1">YouTube</span>') +
+          row('acct', 'drive', icon('i-folder', 18), '<span style="flex:1">Google Drive</span>') +
+          row('acct', 'manage', icon('i-user', 18), '<span style="flex:1">Manage your Google account</span>') +
+          '<div class="sep2"></div>' + row('acct', 'signout', icon('i-logout', 18), '<span style="flex:1">Sign out of Google</span>') + lobby + '</div>'
       };
     },
 
@@ -124,7 +151,7 @@
           '<div class="srow">' + icon('i-ban', 16) + '<span style="flex:1">Ads removed</span><span class="num" data-k="ads">' + (t.supported ? 0 : t.ads) + '</span></div>' +
           '<div class="srow">' + icon('i-eyeoff', 16) + '<span style="flex:1">Trackers blocked</span><span class="num" data-k="trk">' + t.trk + '</span></div>' +
           '<div class="srow">' + icon('i-clock', 16) + '<span style="flex:1">Today in Solby</span><span class="soft" data-k="day">' + q.ads + ' ads · ' + q.trk + ' trackers</span></div>' +
-          (q.on ? '<button class="hov mrow tall" data-a="support" aria-pressed="' + !!t.supported + '">' + icon('i-heart', 16) + two('Support ' + esc(t.host), 'Allow this site’s ads') + check + '</button>' : '') +
+          (q.on ? '<button class="hov mrow tall" data-a="support" aria-pressed="' + !!t.supported + '">' + icon('i-heart', 16) + two('Support ' + esc(t.host), 'Allow this site’s ads') + sw + '</button>' : '') +
           '<div class="note" style="border-top:1px solid var(--line);padding-bottom:4px">' + icon('i-reload', 13) + '<span>' + lists + '</span></div></div>'
       };
     },
@@ -162,8 +189,8 @@
           '<div class="scale" aria-hidden="true"><span style="left:0">0</span><span style="left:33.333%;transform:translateX(-50%)">100%</span><span style="right:0">300%</span></div>' +
           '<div class="note" style="margin-top:8px;border-top:1px solid var(--line)">' + icon('i-limit', 15) + '<span data-k="note"></span></div>' +
           (t.limited ? '<div class="note" style="padding-top:0">' + icon('i-info', 15, 'color:var(--warn)') + '<span>This player does not let Solby change its sound beyond 100%. Muting still works.</span></div>' : '') +
-          '<button class="hov mrow tall" data-a="clear" data-v="' + t.id + '" aria-pressed="' + !!t.clear + '">' + icon('i-wave', 16) + two('Clearer voice', 'Less bass, more speech on laptop speakers') + check + '</button>' +
-          (t.host ? '<button class="hov mrow" data-a="keep" data-v="' + t.id + '" aria-pressed="' + !!t.keep + '">' + icon('i-tack', 16) + '<span style="flex:1">Remember for ' + esc(t.host) + '</span>' + check + '</button>' : '') + '</div>'
+          '<button class="hov mrow tall" data-a="clear" data-v="' + t.id + '" aria-pressed="' + !!t.clear + '">' + icon('i-wave', 16) + two('Clearer voice', 'Less bass, more speech on laptop speakers') + sw + '</button>' +
+          (t.host ? '<button class="hov mrow" data-a="keep" data-v="' + t.id + '" aria-pressed="' + !!t.keep + '">' + icon('i-tack', 16) + '<span style="flex:1">Remember for ' + esc(t.host) + '</span>' + sw + '</button>' : '') + '</div>'
       };
     },
 
@@ -373,6 +400,7 @@
       case 'close': return send('pop:close');
       case 'new': send('pop:close'); return send('tab:new');
       case 'open-y': return send('pop', { kind: 'y', anchor: ST.anchors.y });
+      case 'acct': return send('acct', { action: v });
       case 'open-dl': return send('pop', { kind: 'dl', anchor: ST.anchors.dl });
       case 'restore': return send('yesterday:restore', v);
       case 'sky': return send('sky:set', v);

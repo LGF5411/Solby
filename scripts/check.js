@@ -62,6 +62,33 @@ ok(r3 && r3.disguised, 'invoice.pdf.scr is a disguised program');
 ok(!guard.risky('report.pdf') && !guard.risky('song.mp3') && !guard.risky('noext'), 'documents and media are not risky');
 ok(guard.risky('game.iso') && guard.risky('run.ps1') && guard.risky('link.lnk'), 'iso, ps1 and lnk are risky');
 
+console.log('Google sign-in');
+const si = require('../src/main/signin');
+const eUA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) solby/0.1.0 Chrome/156.0.8078.129 Electron/45.6.1 Safari/537.36';
+const nUA = si.reduceUA(eUA);
+ok(nUA === 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36', 'usual name: no Electron, reduced Chrome version → ' + nUA);
+ok(si.chromeless(nUA) === 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome Safari/537.36', 'sign-in name drops the Chrome version');
+const ff = si.firefox('win32', Date.parse('2026-12-08T12:00:00Z'));
+ok(/^Mozilla\/5\.0 \(Windows NT 10\.0; Win64; x64; rv:(\d+)\.0\) Gecko\/20100101 Firefox\/\1\.0$/.test(ff) && +ff.match(/rv:(\d+)/)[1] >= 158, 'Firefox name is current: ' + ff);
+ok(si.isSignin('https://accounts.google.com/v3/signin/identifier?x') && !si.isSignin('https://mail.google.com/mail/') && !si.isSignin('http://accounts.google.com/'), 'only https://accounts.google.com is the sign-in host');
+ok(si.isRejected('https://accounts.google.com/v3/signin/rejected?continue=x') && si.isRejected('https://accounts.google.com/signin/v2/deniedsigninrejected?x') && !si.isRejected('https://accounts.google.com/v3/signin/challenge/pwd'), 'the "couldn\u2019t sign you in" page is recognised');
+ok(si.retryUrl('https://accounts.google.com/v3/signin/rejected?continue=' + encodeURIComponent('https://mail.google.com/mail/')) === 'https://accounts.google.com/ServiceLogin?continue=' + encodeURIComponent('https://mail.google.com/mail/'), 'retry goes back to the same Google service');
+ok(si.retryUrl('https://accounts.google.com/v3/signin/rejected?continue=' + encodeURIComponent('https://evil.example/')) === 'https://accounts.google.com/ServiceLogin', 'retry never follows a non-Google continue address');
+ok(si.isGoogleService('https://mail.google.com/mail/') && si.isGoogleService('https://www.google.co.uk/') && si.isGoogleService('https://www.youtube.com/') && !si.isGoogleService('https://lobby-voice.online/') && !si.isGoogleService('https://google.com.evil.ru/'), 'Google services are told apart from other sites');
+
+console.log('Your sites');
+const tl = require('../src/main/tiles');
+const names = [['Inbox (3) - andrii@gmail.com - Gmail', 'mail.google.com', 'Gmail'], ['(1) YouTube', 'www.youtube.com', 'YouTube'], ['ERR uudised', 'www.err.ee', 'ERR uudised'],
+  ['Welcome to Steam', 'store.steampowered.com', 'Steam'], ['Lobby', 'app.lobby-voice.online', 'Lobby'], ['Tallinn - Wikipedia', 'en.wikipedia.org', 'Wikipedia'],
+  ['LGF5411/lobby: voice for gamers', 'github.com', 'github.com'], ['', 'news.bbc.co.uk', 'bbc.co.uk']];
+for (const [t, h, want] of names) ok(tl.siteName(t, h) === want, 'tile name for ' + h + ' → ' + tl.siteName(t, h) + ' (want ' + want + ')');
+const tnow = Date.now(), DAY = 86400000;
+const tops = tl.top([{ u: 'https://www.youtube.com/watch?v=1', t: 'Clip - YouTube', v: 3, l: tnow - DAY / 2 }, { u: 'https://www.youtube.com/', t: 'YouTube', v: 5, l: tnow - 2 * DAY, f: 'https://www.youtube.com/favicon.ico' },
+  { u: 'https://mail.google.com/mail/u/0/', t: 'Inbox - Gmail', v: 9, l: tnow }, { u: 'https://www.google.com/search?q=x', t: 'x - Google Search', v: 20, l: tnow },
+  { u: 'https://accounts.google.com/v3/signin', t: 'Sign in', v: 4, l: tnow }, { u: 'https://err.ee/', t: 'ERR', v: 1, l: tnow - 40 * DAY }], { now: tnow, hidden: ['https://err.ee'] });
+ok(tops.map((x) => x.title).join() === 'Gmail,YouTube', 'sites ranked by use, search results, sign-in pages and removed sites left out: ' + tops.map((x) => x.title).join());
+ok(tops[1].url === 'https://www.youtube.com/' && tops[1].favicon, 'a site opens its most visited page, with its icon');
+
 console.log('Sun');
 const sun = require('../src/main/sun');
 const local = (ms) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Tallinn', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(ms));

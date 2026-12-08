@@ -2,6 +2,7 @@
 // Runs in every frame of every tab, in an isolated world.
 // 1) Volume 0–300 % with a limiter and "Clearer voice" for players the page lets us reach.
 // 2) A tiny API for Solby's own pages (solby://today, blocked, error).
+// 3) On Google's sign-in page in Firefox mode: no Chromium-only client hints.
 const { contextBridge, ipcRenderer } = require('electron');
 
 if (location.protocol === 'solby:') {
@@ -9,7 +10,10 @@ if (location.protocol === 'solby:') {
     contextBridge.exposeInMainWorld('solbyPage', {
       today: () => ipcRenderer.invoke('page:today'),
       info: () => ipcRenderer.invoke('page:info'),
-      focusOmni: () => ipcRenderer.send('page:focus'),
+      focusOmni: (text) => ipcRenderer.send('page:focus', typeof text === 'string' ? text : ''),
+      go: (url, tab) => ipcRenderer.send('page:go', { url: String(url), tab: !!tab }),
+      hide: (origin) => ipcRenderer.send('page:hide', String(origin)),
+      yesterday: () => ipcRenderer.send('page:yesterday'),
       openTab: (id) => ipcRenderer.send('page:open', id),
       restore: (id) => ipcRenderer.send('page:restore', id),
       retry: () => ipcRenderer.send('page:retry'),
@@ -17,6 +21,11 @@ if (location.protocol === 'solby:') {
     });
   }
 } else if (/^https?:$/.test(location.protocol)) {
+  // Firefox mode exists only on Google's sign-in host (see main/signin.js): there the page should see
+  // one consistent browser, so the Chromium-only client-hints API is hidden before the page runs.
+  if (/ Firefox\//.test(navigator.userAgent)) {
+    try { contextBridge.executeInMainWorld({ func: () => { try { delete Navigator.prototype.userAgentData; } catch (e) { /* locked */ } } }); } catch (e) { /* older Electron */ }
+  }
   let gain = 1;
   let clear = false;
   let ctx = null;

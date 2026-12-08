@@ -56,6 +56,11 @@ class History extends JsonFile {
     this.save();
   }
 
+  favicon(url, f) {
+    const row = this.data.items.find((x) => x.u === url);
+    if (row && f && row.f !== f) { row.f = f; this.save(); }
+  }
+
   title(url, title) {
     const row = this.data.items.find((x) => x.u === url);
     if (row && title) { row.t = title; this.save(); }
