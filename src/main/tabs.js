@@ -1,6 +1,6 @@
 'use strict';
 // Tabs: open, close, move, pin, spaces, two pages side by side, sleep, and what each page may do to its tab.
-const { WebContentsView, BrowserWindow, app } = require('electron');
+const { WebContentsView, BrowserWindow, app, screen } = require('electron');
 const os = require('os');
 const C = require('./ctx');
 const guard = require('./guard');
@@ -154,7 +154,7 @@ function fail(t, code, desc, url) {
 }
 
 // ---------- what a page may do ----------
-// Did the person click or press something in this page just now? (input-event for the page, page:touch for frames inside it)
+// Did the person click or press something in this page just now? (Mouse and keys below, page:touch for frames inside the page.)
 const touched = (t) => !!t && C.now() - (t.touch || 0) < 5000;
 
 // Addresses a page may open by itself. Never Solby's pages, never files (a web link to file:// also leaks the Windows login).
@@ -175,7 +175,11 @@ function askLeave(wc) {
 function wire(t, wc) {
   const id = wc.id;
   wc.setWindowOpenHandler((d) => {
-    if (!mayOpen(wc, d.url)) return { action: 'deny' };
+    if (!mayOpen(wc, d.url)) {
+      // steam:, mailto: and the like in a new window: ask in this tab, as for an ordinary link.
+      if (touched(t) && /^[a-z][a-z0-9+.-]*:/i.test(d.url) && !/^(file|data|javascript|solby|chrome|devtools|view-source|about|filesystem):/i.test(d.url)) wc.executeJavaScript('location.href=' + JSON.stringify(d.url), true).catch(() => {});
+      return { action: 'deny' };
+    }
     if (!touched(t) && !C.settings.data.popHosts.includes(C.siteOf(t.url))) {
       // Nobody clicked: the page opens windows by itself. They wait behind a small mark in the address bar.
       if (/^https?:/i.test(d.url)) { t.popups = (t.popups || []).concat(d.url).slice(-20); C.broadcast(); }
@@ -188,12 +192,14 @@ function wire(t, wc) {
     return { action: 'allow', createWindow: (o) => addTab({ url: d.url || 'about:blank' }, Object.assign(opt, { given: o })).view.webContents };
   });
   wc.once('destroyed', () => { // the page closed itself (window.close)
-    if (!t.view || t.wcId !== id) return;
+    if (S.ending || !t.view || t.wcId !== id) return;
+    const v = t.view;
     t.view = null;
     C.byWc.delete(id);
+    if (C.alive(C.win) && C.win.contentView.children.includes(v)) C.win.contentView.removeChildView(v);
     if (S.tabs.includes(t)) closeTab(t.id);
   });
-  wc.on('input-event', (_e, i) => { if (/^(mouseDown|keyDown|rawKeyDown|touchStart|gestureTap)$/.test(i.type)) t.touch = C.now(); });
+  wc.on('before-mouse-event', (_e, m) => { if (m.type === 'mouseDown') t.touch = C.now(); });
   // The page asks to stay ("unsaved changes"): the person decides.
   wc.on('will-prevent-unload', (e) => { if (askLeave(wc)) e.preventDefault(); else { t.want = null; C.broadcast(); } });
   wc.on('did-create-window', (pw) => wirePopup(pw, t));
@@ -201,7 +207,7 @@ function wire(t, wc) {
   const fence = (e, url) => { const from = wc.getURL(); if (/^https?:/i.test(from) && /^(solby|file):/i.test(url)) e.preventDefault(); };
   wc.on('will-navigate', (e) => fence(e, e.url));
   wc.on('will-redirect', (e) => { if (e.isMainFrame) fence(e, e.url); });
-  wc.on('focus', () => { if (S.split && t.id !== S.active && C.splitPair() && C.splitPair().includes(t)) activate(t); });
+  wc.on('focus', () => { if (C.alive(C.win)) C.win.webContents.send('page-focus'); if (S.split && t.id !== S.active && C.splitPair() && C.splitPair().includes(t)) activate(t); });
   wc.on('did-start-loading', () => { t.loading = true; C.broadcast(); });
   wc.on('did-stop-loading', () => { t.loading = false; t.want = null; nav(t); C.broadcast(); });
   wc.on('did-start-navigation', (d) => {
@@ -231,7 +237,7 @@ function wire(t, wc) {
   wc.on('audio-state-changed', (e) => { t.audible = !!e.audible; if (t.audible) t.seen = C.now(); C.broadcast(); });
   wc.on('did-fail-load', (_e, code, desc, url, isMain) => {
     if (!isMain || t.blocked || C.isInternal(url)) return;
-    if (code === -3) { t.want = null; C.broadcast(); return; }
+    if (code === -3) return; // stopped or replaced by a newer address; did-stop-loading puts the bar right
     if (C.httpFallback(t, wc, code, url)) return;
     fail(t, code, desc || 'The page did not answer', url);
   });
@@ -247,7 +253,7 @@ function wire(t, wc) {
   wc.on('leave-html-full-screen', () => { if (t.id === S.active && !S.f11) C.setFullscreen(false); });
   wc.on('context-menu', (_e, p) => C.pageMenu(t, wc, p));
   wc.on('found-in-page', (_e, r) => { if (S.find && S.find.tabId === t.id) { S.find.at = r.activeMatchOrdinal; S.find.of = r.matches; C.broadcast(); } });
-  wc.on('before-input-event', (e, i) => { if (C.handleKey(i, 'page')) e.preventDefault(); });
+  wc.on('before-input-event', (e, i) => { if (i.type === 'keyDown') t.touch = C.now(); if (C.handleKey(i, 'page')) e.preventDefault(); });
   wc.on('zoom-changed', (_e, dir) => C.zoom(dir === 'in' ? 0.5 : -0.5));
 }
 
@@ -258,12 +264,13 @@ function cleanPast(t, url) {
   const h = wc && wc.navigationHistory;
   if (!h) return;
   try {
-    const i = h.getActiveIndex();
-    const prev = i > 0 ? h.getEntryAtIndex(i - 1) : null;
-    if (!prev) return;
     const warn = /^solby:\/\/(blocked|error)/;
-    if (t.failedHttps === prev.url) h.removeEntryAtIndex(i - 1); // https didn't answer and http did: one page, one entry
-    else if (warn.test(url) ? (t.error && prev.url === t.error.url) || warn.test(prev.url) : warn.test(prev.url)) h.removeEntryAtIndex(i - 1);
+    for (let i = h.getActiveIndex(); i > 0; i--) {
+      const prev = h.getEntryAtIndex(i - 1).url;
+      const failed = prev === t.failedHttps || (warn.test(url) && t.error && prev === t.error.url); // https didn't answer and http did: one page, one entry
+      if (!failed && !warn.test(prev)) break;
+      h.removeEntryAtIndex(i - 1);
+    }
   } catch (e) { /* history changed meanwhile */ }
   t.failedHttps = '';
 }
@@ -333,6 +340,7 @@ function select(id) {
   S.active = t.id;
   t.seen = C.now();
   if (!t.pinned) S.lastBy[t.space] = t.id;
+  if (t.url === C.HOME && !S.fullscreen) C.focusOmni(); // before the page exists, so not a letter typed right after Ctrl+T is lost
   ensure(t);
   C.arriving(t);
   C.attach();
@@ -655,7 +663,10 @@ async function rest1(t) {
   if (Object.values(t.media).some((m) => m.playing || m.pip)) return;
   const pair = splitPair();
   if (pair && pair.includes(t)) return;
-  if (C.settings.data.matchDeep && canPark(t)) park(t); else await freeze(t);
+  // A page left a moment ago has not written down its scroll place yet, so it is frozen first.
+  const idle = C.now() - t.seen;
+  const unload = canPark(t) && idle > 5000 && (C.settings.data.matchDeep || idle > 600000 || os.freemem() < os.totalmem() * 0.25);
+  if (unload) park(t); else await freeze(t);
   if (S.match.on && !S.match.slept.includes(t.id)) S.match.slept.push(t.id);
 }
 
@@ -693,7 +704,7 @@ async function exitMatch() {
 // Every key a page could set through window.open's features and use to look like Windows or Solby is fixed here.
 function popupOptions() {
   return {
-    minWidth: 320, minHeight: 240, frame: true, show: true, alwaysOnTop: false, kiosk: false, fullscreen: false, simpleFullscreen: false, transparent: false, opacity: 1,
+    minWidth: 320, minHeight: 240, maxWidth: 0, maxHeight: 0, movable: true, resizable: true, frame: true, show: true, alwaysOnTop: false, kiosk: false, fullscreen: false, simpleFullscreen: false, transparent: false, opacity: 1,
     skipTaskbar: false, closable: true, minimizable: true, focusable: true, modal: false, titleBarStyle: 'default', type: undefined, hasShadow: true,
     autoHideMenuBar: true, backgroundColor: '#FFFFFF', title: 'Solby', icon: undefined,
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, safeDialogs: true, safeDialogsMessage: C.t('Stop this page from showing messages') }
@@ -703,12 +714,15 @@ function popupOptions() {
 // Sign-in popups keep window.opener; their title always shows the real host.
 function wirePopup(pw, t) {
   pw.setMenuBarVisibility(false);
+  const b = pw.getBounds();
+  const a = screen.getDisplayMatching(C.alive(C.win) ? C.win.getBounds() : b).workArea; // a page may not hide its window beyond the edge
+  if (b.x < a.x || b.y < a.y || b.x + b.width > a.x + a.width || b.y + b.height > a.y + a.height) { const w = Math.min(b.width, a.width), h = Math.min(b.height, a.height); pw.setBounds({ width: w, height: h, x: Math.round(a.x + (a.width - w) / 2), y: Math.round(a.y + (a.height - h) / 2) }); }
   const wc = pw.webContents;
   const title = () => { if (!pw.isDestroyed()) pw.setTitle((C.hostOf(wc.getURL()) || C.t('Window of {host}', { host: C.hostOf(t.url) })) + ' — Solby'); };
   title();
   wc.on('will-prevent-unload', (e) => { if (askLeave(wc)) e.preventDefault(); });
   let touch = C.now();
-  wc.on('input-event', (_e, i) => { if (/^(mouseDown|keyDown|rawKeyDown|touchStart)$/.test(i.type)) touch = C.now(); });
+  wc.on('before-mouse-event', (_e, m) => { if (m.type === 'mouseDown') touch = C.now(); });
   wc.on('did-navigate', (_e, url) => { title(); if (signin.isRejected(url)) C.signinRefused(wc, url); });
   C.watchSignin(wc);
   wc.on('page-title-updated', (e) => { e.preventDefault(); title(); });
@@ -722,7 +736,9 @@ function wirePopup(pw, t) {
   });
   wc.on('before-input-event', (e, i) => {
     if (i.type !== 'keyDown') return;
-    if ((i.control && i.code === 'KeyW') || i.key === 'Escape' && !wc.isLoading() && i.control) { e.preventDefault(); pw.close(); }
+    touch = C.now();
+    if (i.control && !i.alt && i.code === 'KeyW') { e.preventDefault(); pw.close(); }
+    else if (i.key === 'F5' || (i.control && !i.alt && i.code === 'KeyR')) { e.preventDefault(); wc.reload(); }
   });
 }
 

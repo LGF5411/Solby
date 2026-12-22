@@ -66,7 +66,7 @@ class History extends JsonFile {
     this.by = new Map();
     for (const x of this.data.items) if (x && typeof x.u === 'string' && !this.by.has(x.u)) this.by.set(x.u, x);
     // Map keeps insertion order; the newest visit is the last entry.
-    const rows = [...this.by.values()].sort((a, b) => (a.l || 0) - (b.l || 0));
+    const rows = [...this.by.values()].reverse().sort((a, b) => (a.l || 0) - (b.l || 0));
     this.by = new Map(rows.map((x) => [x.u, x]));
   }
 

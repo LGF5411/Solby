@@ -43,7 +43,7 @@ const C = {
   liveIcon(f) {
     if (!f || f.length < 4096) return f || null;
     if (!/^data:image\//i.test(f)) return null;
-    try { const im = require('electron').nativeImage.createFromDataURL(f); return im.isEmpty() ? null : im.resize({ width: 32, height: 32 }).toDataURL(); } catch (e) { return null; }
+    try { const im = require('electron').nativeImage.createFromDataURL(f); return im.isEmpty() ? (f.length < 16384 ? f : null) : im.resize({ width: 32, height: 32 }).toDataURL(); } catch (e) { return null; }
   }
 };
 

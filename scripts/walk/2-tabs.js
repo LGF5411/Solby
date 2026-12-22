@@ -87,6 +87,8 @@ module.exports = async ({ C, S, app, base, step, ok, until, shell, over, page, k
   await step('b12-match', async () => {
     const t = await open('/', 'Tallinn winter notes');
     const other = await open('/two', 'Second page');
+    C.changeSetting('matchDeep', true);
+    t.seen -= 6000;
     await C.enterMatch('manual');
     ok(!t.view && other.view && !other.slept, 'in a match hidden tabs unload, the one in view stays alive');
     await C.exitMatch();

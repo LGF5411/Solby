@@ -33,7 +33,7 @@ const DEFAULTS = {
   space: 'home', spaces: SPACE_DEFAULTS,
   quietOn: true, support: [], allowHosts: [], guard: 'balanced', danger: true, httpsFirst: true, httpHosts: [], popHosts: [],
   sites: {}, perms: {}, zooms: {},
-  matchAuto: true, matchDeep: true, memLimit: 0,
+  matchAuto: true, matchDeep: false, memLimit: 0,
   sleepOn: true, neverSleep: [], rest: true, lastRest: 0,
   dlDir: '', dlAsk: false,
   hiddenSites: [], today: { date: '', ads: 0, trk: 0 }, welcomed: false
@@ -67,6 +67,7 @@ const SPACE_RULES = { sky: oneOf('auto', 'dawn', 'day', 'dusk', 'night'), hush: 
 
 function normalise(data) {
   const out = data;
+  for (const k of Object.keys(DEFAULTS)) if (out[k] === undefined) out[k] = JSON.parse(JSON.stringify(DEFAULTS[k]));
   for (const [k, ok] of Object.entries(RULES)) if (!ok(out[k])) out[k] = JSON.parse(JSON.stringify(DEFAULTS[k]));
   const sp = {};
   for (const id of SPACES) {

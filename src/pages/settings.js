@@ -56,7 +56,7 @@
       h3('Yesterday') + card(sw('rest', 'Clear away old tabs at night', 'Tabs left unopened for 2 h 30 min lose their colour and move to Yesterday at 04:00. One click brings them back.')),
 
     play: () => title('Games', 'Match mode gives the computer to the game: tabs sleep, downloads wait, Lobby stays on.') +
-      card(sw('matchAuto', 'Start with a full-screen game', S.watch ? '' : 'Works on Windows.'), sw('matchDeep', 'Unload tabs completely', 'Frees the most memory. Off: tabs are only frozen and wake up instantly.')) + foot(t('By hand: Ctrl+Shift+M.')),
+      card(sw('matchAuto', 'Start with a full-screen game', S.watch ? '' : 'Works on Windows.'), sw('matchDeep', 'Unload tabs completely', 'Frees the most memory. Off: only tabs you have not opened for a while are unloaded, the rest just freeze.')) + foot(t('By hand: Ctrl+Shift+M.')),
 
     search: () => title('Search and start') + card(sel('search', 'Search with', S.engines.map((e) => [e.key, e.name])), sw('hints', 'Finish my words', 'What you type goes to the search engine while you type. Never in private tabs.')) +
       (S.platform === 'win32' ? h3('Default browser') + card(go('defaultBrowser', 'Open links from other apps in Solby', t('Windows will show its own page: choose Solby there.'), 'Open')) : ''),

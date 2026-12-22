@@ -9,6 +9,7 @@ const sun = require('./sun');
 const tiles = require('./tiles');
 const settings = require('./settings');
 const fav = require('./favourites');
+const guard = require('./guard');
 const { S } = C;
 
 const httpUrl = (u) => typeof u === 'string' && /^(https?|file):\/\//i.test(u);
@@ -111,7 +112,7 @@ function change(key, value) {
 
 const ASK = {
   today: todayData,
-  info: (t) => (t ? { url: t.url, host: C.hostOf(t.url), blocked: t.blocked || null, error: t.error || null, phase: C.sky(C.now()).phase, look: look(), lang: C.lang } : null),
+  info: (t) => (t ? { url: t.url, host: C.hostOf(t.url), blocked: t.blocked || null, error: t.error || null, strict: guard.known(C.hostOf(t.url)), phase: C.sky(C.now()).phase, look: look(), lang: C.lang } : null),
   settings: settingsData,
   set: (_t, d) => !!d && change(String(d.key), d.value),
   history: (_t, d) => C.hist.page(String((d && d.q) || '').slice(0, 200), Math.max(0, +(d && d.from) || 0), 200),

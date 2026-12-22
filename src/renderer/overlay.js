@@ -340,7 +340,7 @@
         : v.reason === 'lookalike' ? t('{fake} looks like {real}, but the letters differ. Copies like this are made to steal accounts and items.', o)
           : v.reason === 'domain' ? t('{host} uses the name {brand}, but {brand} lives at {real}.', o) : t('{host} borrows the name {brand}. The real {brand} lives at {real}.', o);
       return {
-        w: 520, anchor: ST.anchors.site, lead: true, label: title, role: 'alertdialog', sig: v.host,
+        w: 570, anchor: ST.anchors.site, lead: true, label: title, role: 'alertdialog', sig: v.host,
         html: '<div style="padding:22px 24px 20px"><h2 style="display:flex;align-items:center;gap:12px;margin:0;font-size:23px;line-height:1.2;font-weight:650;letter-spacing:-.022em">' + icon('i-alert', 24, 'color:var(--warn)') + esc(title) + '</h2>' +
           '<p style="margin:10px 0 0;font-size:14.5px;line-height:1.5;color:var(--sub);overflow-wrap:anywhere">' + esc(why) + '</p>' +
           (diff ? '<div style="display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 16px;align-items:baseline;margin-top:16px;padding:14px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)">' +

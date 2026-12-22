@@ -59,6 +59,21 @@ module.exports = async ({ C, S, app, base, step, ok, until, shell, over, page, k
     C.settings.data.spaces.home.hush = false;
   }, 0);
 
+  await step('b08b-share', async () => {
+    const t = await open('/two', 'Second page');
+    page('window.r="";navigator.mediaDevices.getDisplayMedia({video:true}).then(s=>{window.r="got "+s.getVideoTracks()[0].getSettings().displaySurface;s.getTracks().forEach(x=>x.stop())},e=>{window.r="no "+e.name})', t).catch(() => {});
+    ok(await until(() => S.perms.some((p) => p.kind === 'screen' && p.shots.length)), 'sharing the screen offers windows and screens');
+    ok(await until(() => over('document.querySelectorAll(".shotb").length')), 'with pictures');
+    let p = S.perms.find((x) => x.kind === 'screen');
+    C.answerPerm({ id: p.id, allow: true, shot: p.shots.find((s) => s.screen).id });
+    ok(await until(() => page('window.r', t).then((r) => r.startsWith('got'))), 'the chosen one is shared, with one question', [await page('window.r', t), S.perms.length]);
+    page('window.r="";navigator.mediaDevices.getUserMedia({video:{mandatory:{chromeMediaSource:"desktop"}}}).then(()=>{window.r="got"},e=>{window.r="no "+e.name})', t).catch(() => {});
+    await until(() => S.perms.some((x) => x.kind === 'screen') || page('window.r', t), 2500);
+    p = S.perms.find((x) => x.kind === 'screen');
+    ok((await page('window.r', t)) !== 'got', 'the old way of filming the screen gets nothing without a question', await page('window.r', t));
+    if (p) C.answerPerm({ id: p.id, allow: false });
+  }, 0);
+
   await step('b09-volume', async () => {
     const t = await open('/two', 'Second page');
     C.setVolume(t, { vol: 0 });

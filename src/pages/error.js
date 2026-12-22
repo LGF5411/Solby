@@ -33,7 +33,7 @@
   $('title').textContent = crashed ? t('This tab stopped working') : cert ? t('{host} can’t prove who it is', { host }) : code === '-106' ? t('No internet') : t('Can’t open {host}', { host });
   $('why').textContent = crashed ? (/oom|memory/i.test(code) ? t('The page ran out of memory and closed. Trying again usually helps.') : t('Something on the page made it close. Trying again usually helps.'))
     : (WHY[code] ? t(WHY[code]) : cert ? t('The site’s certificate isn’t valid.') : t('The site didn’t answer. Check your connection and try again.')) + (cert ? ' ' + t('Someone may be listening in, so Solby stopped here.') : '');
-  if (cert && code !== '-206') {
+  if (cert && code !== '-206' && !d.strict) { // a known bank, shop or mail with a bad certificate has no innocent explanation
     $('more').hidden = false;
     $('risk').textContent = t('A home router or your own server often looks like this. On a shop, bank or mail it means danger: anything you type can be read. Solby will remember your choice until you close it.');
   }

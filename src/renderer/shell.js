@@ -523,6 +523,8 @@
     if (ST.lang !== lang) { L = SolbyI18n.make(ST.lang); t = L.t; words(); }
     render();
   });
+  // The person clicked into the page: whatever was half typed in the bar is over, the bar shows the page again.
+  solby.on('page-focus', () => { typing = false; if (document.activeElement === q) q.blur(); render(); });
   solby.on('relayout', () => { sentLayout = ''; sendLayout(); requestAnimationFrame(sendLayout); });
   words();
 })();

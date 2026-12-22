@@ -18,7 +18,9 @@ const run = (part) => new Promise((done) => {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'solby-smoke-'));
   const report = path.join(profile, 'walk.json');
   const env = Object.assign({}, process.env, { SOLBY_DEV: path.join(__dirname, 'walk.js'), SOLBY_PART: part, SOLBY_USERDATA: profile, SOLBY_OUT: report, SOLBY_SHOTS: /screens/.test(part) ? shots : '' });
-  const args = [root].concat(process.platform === 'linux' ? ['--no-sandbox'] : []);
+  const net = /net/.test(part);
+  if (net) env.NO_PROXY = env.no_proxy = [env.NO_PROXY || env.no_proxy, '.solby-test.com'].filter(Boolean).join(',');
+  const args = (net ? ['--host-resolver-rules=MAP *.solby-test.com 127.0.0.1'] : []).concat([root], process.platform === 'linux' ? ['--no-sandbox'] : []);
   const child = headless ? spawn('xvfb-run', ['-a', '-s', '-screen 0 1360x860x24', electron].concat(args), { env, stdio: ['ignore', 'pipe', 'pipe'] }) : spawn(electron, args, { env, stdio: ['ignore', 'pipe', 'pipe'] });
   let said = '';
   const hear = (d) => { said += d; };

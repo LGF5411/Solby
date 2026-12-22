@@ -229,7 +229,6 @@ function permissions(ses, secret) {
     if (!origin || C.isInternal(url)) return cb(false);
     const kind = kindOf(perm, d);
     if (!kind) return cb(false);
-    if (kind === 'screen') return cb(true); // the question with the choice of windows follows (display media, below)
     if (kind === 'storage') return cb(true); // "stay signed in" for embedded players; the browser already limits it
     const t = wc && C.byWc.get(wc.id);
     const ext = kind.startsWith('external:');
@@ -240,6 +239,7 @@ function permissions(ses, secret) {
     if (ext && prev === 'allow' && !C.touched(t)) prev = ''; // a remembered app still needs a click
     if (prev) return prev === 'allow' ? yes() : cb(false);
     if (!t) return cb(false);
+    if (kind === 'screen') { askShare(t, origin, cb); return undefined; } // asked every time, never remembered
     if (kind === 'notify' && hushed(origin)) return cb(false); // asked in a quiet space: not now, and not remembered
     // The same page asking the same thing twice is one question.
     const same = S.perms.find((p) => p.tabId === t.id && p.origin === origin && p.kind === kind);
@@ -257,31 +257,46 @@ function permissions(ses, secret) {
     if (kind === 'notify' && hushed(o)) return false;
     return !!kind && p[o + '|' + kind] === 'allow';
   });
-  // Screen sharing: the person picks the window or the screen, with or without sound.
+  // getDisplayMedia, after the question above was answered: hand over exactly what the person picked.
   ses.setDisplayMediaRequestHandler((req, cb) => {
     const answer = (v) => { try { cb(v || {}); } catch (e) { /* the page already gave up */ } };
     const wc = req.frame ? webContents.fromFrame(req.frame) : null;
     const t = wc && C.byWc.get(wc.id);
-    const origin = C.originOf(req.securityOrigin || (req.frame && req.frame.url) || '');
-    if (!t || !origin) return answer();
-    desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 320, height: 200 } }).then((list) => {
-      if (!S.tabs.includes(t)) return answer();
-      const shots = list.filter((s) => !s.thumbnail.isEmpty()).slice(0, 24).map((s) => ({ id: s.id, name: s.name, screen: s.id.startsWith('screen:'), img: s.thumbnail.toDataURL() }));
-      if (!shots.length) return answer();
-      S.perms.push({
-        id: ++seq, tabId: t.id, origin, kind: 'screen', once: true, shots,
-        cb: (ok, more) => {
-          const s = ok && list.find((x) => x.id === (more && more.shot));
-          if (!s) return answer();
-          t.capture = true;
-          return answer({ video: s, audio: more.sound && process.platform === 'win32' ? 'loopback' : undefined });
-        }
-      });
-      C.broadcast();
-      return undefined;
-    }).catch(() => answer());
-    return undefined;
+    const pick = t && t.sharePick;
+    if (!pick || C.now() - pick.at > 5000) return answer();
+    t.sharePick = null;
+    return answer({ video: pick.source, audio: pick.sound && req.audioRequested && process.platform === 'win32' ? 'loopback' : undefined });
   });
+}
+
+// Screen sharing: the person picks the window or the screen, with or without sound.
+function askShare(t, origin, cb) {
+  desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 320, height: 200 } }).then((list) => {
+    const shots = list.filter((s) => !s.thumbnail.isEmpty()).slice(0, 24).map((s) => ({ id: s.id, name: s.name, screen: s.id.startsWith('screen:'), img: s.thumbnail.toDataURL() }));
+    if (!S.tabs.includes(t) || !shots.length) return cb(false);
+    S.perms.push({
+      id: ++seq, tabId: t.id, origin, kind: 'screen', once: true, shots,
+      cb: (ok, more) => {
+        const source = ok && list.find((x) => x.id === (more && more.shot));
+        if (!source) return cb(false);
+        const pick = { source, sound: !!more.sound, at: C.now() };
+        t.capture = true;
+        t.sharePick = pick;
+        // An old way of asking skips the choice and films the whole screen. The choice then stays unused: stop such a page.
+        setTimeout(() => {
+          if (t.sharePick !== pick) return;
+          t.sharePick = null;
+          const wc = C.wcOf(t);
+          if (!wc || source.id.startsWith('screen:')) return;
+          wc.reload();
+          C.toast(C.t('{host} tried to film the whole screen. Solby stopped it', { host: C.hostOf(origin) }), 'i-alert');
+        }, 1500);
+        return cb(true);
+      }
+    });
+    C.broadcast();
+    return undefined;
+  }).catch(() => cb(false));
 }
 let seq = 0;
 
@@ -319,6 +334,8 @@ function certificates() {
     const same = known && list.find((c) => c.fingerprint === known);
     if (same) return cb(same);
     if (!t || !list.length) return cb();
+    const waiting = S.perms.find((p) => p.tabId === t.id && p.kind === 'cert' && p.origin === origin);
+    if (waiting) { const first = waiting.cb; waiting.cb = (ok, more) => { first(ok, more); const c = ok && list.find((x) => x.fingerprint === (more && more.cert)); if (c) cb(c); else cb(); }; return undefined; }
     S.perms.push({
       id: ++seq, tabId: t.id, origin, kind: 'cert', once: true, certs: list.slice(0, 12).map((c) => ({ id: c.fingerprint, name: c.subjectName, by: c.issuerName })),
       cb: (ok, more) => {
@@ -333,7 +350,7 @@ function certificates() {
 
 function trustOnce(t) {
   const url = t && t.error && t.error.url;
-  if (!url || !(t.error.code <= -200 && t.error.code > -300)) return;
+  if (!url || !(t.error.code <= -200 && t.error.code > -300) || guard.known(C.hostOf(url))) return;
   const host = new URL(url).host;
   if (S.certSeen && S.certSeen.host === host) S.certOk.set(host, S.certSeen.print);
   C.go(t, url);

@@ -279,7 +279,7 @@ C.pageMenu = (t, wc, p) => {
     items.push({ label: T('Copy link address'), click: () => clipboard.writeText(p.linkURL) }, sep);
   }
   if (p.mediaType === 'image' && p.srcURL) {
-    if (C.mayOpen(wc, p.srcURL)) items.push({ label: T('Open image in new tab'), click: () => C.addTab({ url: p.srcURL }, { activate: false, after: t }) });
+    if (C.mayOpen(wc, p.srcURL) || /^data:image\//i.test(p.srcURL)) items.push({ label: T('Open image in new tab'), click: () => C.addTab({ url: p.srcURL }, { activate: false, after: t }) });
     items.push({ label: T('Copy image'), click: () => wc.copyImageAt(p.x, p.y) }, { label: T('Save image'), click: () => wc.downloadURL(p.srcURL) }, sep);
   }
   if (p.mediaType === 'video' || Object.values(t.media).some((m) => m.video)) items.push({ label: T('Picture in picture'), click: () => C.pip(t) }, sep);
@@ -591,6 +591,7 @@ else {
   nativeTheme.on('updated', () => C.settings && C.broadcast());
   app.on('window-all-closed', () => app.quit());
   app.on('before-quit', () => {
+    S.ending = true;
     if (!C.settings) return;
     S.tabs.forEach((t) => { const wc = t.slept && C.wcOf(t); if (wc) { try { os.setPriority(wc.getOSProcessId(), os.constants.priority.PRIORITY_NORMAL); } catch (e) { /* not allowed */ } } });
   });

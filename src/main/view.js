@@ -59,7 +59,7 @@ function createWindow() {
   win.on('blur', () => { if (S.pop && S.pop.kind === 'ctx') closePop(); broadcast(); });
   win.on('close', (e) => { if (C.askBeforeQuit && C.askBeforeQuit()) e.preventDefault(); });
   win.on('session-end', () => C.flushStores()); // Windows is shutting down and won't wait
-  win.on('closed', () => { C.win = null; S.tabs.forEach((t) => C.destroyView(t)); BrowserWindow.getAllWindows().forEach((w2) => w2.destroy()); });
+  win.on('closed', () => { S.ending = true; C.win = null; S.tabs.forEach((t) => C.destroyView(t)); BrowserWindow.getAllWindows().forEach((w2) => w2.destroy()); });
 
   const overlay = new WebContentsView({ webPreferences: { preload: path.join(C.SRC, 'preload', 'shell.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false } });
   C.overlay = overlay;
@@ -166,13 +166,13 @@ function computeLayer() {
   if (S.quitAsk) return { kind: 'quit', mode: 'float', key: 'quit' };
   const t = C.activeTab();
   const perm = t && S.perms.find((p) => p.tabId === t.id);
-  if (S.fullscreen) return S.toast ? { kind: 'toast', mode: 'float', key: 'toast' + S.toast.id } : null;
-  if (S.pop) return S.pop;
+  if (S.pop && (!S.fullscreen || S.pop.kind === 'find')) return S.pop;
   if (perm) { const k = { screen: 'share', cert: 'cert' }[perm.kind] || 'perm'; return { kind: k, mode: 'float', key: k + perm.id }; }
   if (t && t.blocked) return { kind: 'guard', mode: 'float', key: 'guard' + t.id + t.blocked.host };
   const ask = S.downloads.find((d) => d.state === 'asking');
   if (ask) return { kind: 'dlask', mode: 'float', key: 'dlask' + ask.id, data: { id: ask.id } };
   if (S.toast) return { kind: 'toast', mode: 'float', key: 'toast' + S.toast.id };
+  if (S.fullscreen) return null;
   if (S.summary) return { kind: 'summary', mode: 'float', key: 'summary' };
   if (S.match.on) return { kind: 'matchbar', mode: 'float', key: 'matchbar' };
   return null;
@@ -226,7 +226,8 @@ function toast(text, icon, act) {
 }
 
 function focusOmni(text) {
-  if (!C.alive(C.win) || S.fullscreen) return;
+  if (!C.alive(C.win)) return;
+  if (S.fullscreen) { if (!S.f11) return; S.f11 = false; setFullscreen(false); }
   // Send the new state first, so the address bar shows the tab that is active now (empty for a new tab).
   if (bTimer) { clearTimeout(bTimer); bTimer = null; flush(); }
   C.win.webContents.focus();

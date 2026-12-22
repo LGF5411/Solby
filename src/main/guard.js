@@ -26,23 +26,23 @@ const BRANDS = [
   { label: 'xbox', name: 'Xbox', domains: ['xbox.com'], anyTld: true },
   { label: 'twitch', name: 'Twitch', word: true, domains: ['twitch.tv'] },
   { label: 'youtube', name: 'YouTube', domains: ['youtube.com', 'youtu.be', 'youtube-nocookie.com', 'youtubekids.com'], anyTld: true },
-  { label: 'google', name: 'Google', domains: ['google.com', 'google-analytics.com', 'googleusercontent.com', 'googleapis.com', 'googlevideo.com', 'googleadservices.com', 'googlesyndication.com', 'googletagmanager.com'], anyTld: true },
+  { label: 'google', name: 'Google', domains: ['google.com', 'google-analytics.com', 'googleusercontent.com', 'googleapis.com', 'googlevideo.com', 'googleadservices.com', 'googlesyndication.com', 'googletagmanager.com', 'google.dev', 'google.cloud'], anyTld: true },
   { label: 'gmail', name: 'Gmail', domains: ['gmail.com'] },
   { label: 'microsoft', name: 'Microsoft', domains: ['microsoft.com', 'microsoftstore.com', 'microsoftonline.com', 'microsoft365.com'], anyTld: true },
   { label: 'outlook', name: 'Outlook', word: true, domains: ['outlook.com', 'live.com', 'office.com', 'office365.com', 'microsoftonline.com', 'microsoft365.com'] },
-  { label: 'apple', name: 'Apple', word: true, domains: ['apple.com'], anyTld: true },
+  { label: 'apple', name: 'Apple', word: true, domains: ['apple.com', 'apple.news'], anyTld: true },
   { label: 'icloud', name: 'iCloud', domains: ['icloud.com', 'icloud.com.cn'] },
   { label: 'paypal', name: 'PayPal', domains: ['paypal.com', 'paypal.me', 'paypal-community.com', 'paypalobjects.com'], anyTld: true },
   { label: 'facebook', name: 'Facebook', domains: ['facebook.com', 'fb.com'], anyTld: true },
   { label: 'instagram', name: 'Instagram', domains: ['instagram.com'], anyTld: true },
   { label: 'whatsapp', name: 'WhatsApp', domains: ['whatsapp.com', 'whatsapp.net', 'wa.me'] },
   { label: 'telegram', name: 'Telegram', word: true, domains: ['telegram.org', 't.me', 'telegram.me', 'telegra.ph'] },
-  { label: 'netflix', name: 'Netflix', domains: ['netflix.com'], anyTld: true },
-  { label: 'spotify', name: 'Spotify', domains: ['spotify.com'], anyTld: true },
-  { label: 'amazon', name: 'Amazon', word: true, domains: ['amazon.com'], anyTld: true },
+  { label: 'netflix', name: 'Netflix', domains: ['netflix.com', 'netflix.shop'], anyTld: true },
+  { label: 'spotify', name: 'Spotify', domains: ['spotify.com', 'spotify.link', 'spotify.design'], anyTld: true },
+  { label: 'amazon', name: 'Amazon', word: true, domains: ['amazon.com', 'amazon.jobs', 'amazon.science', 'amazon.dev'], anyTld: true },
   { label: 'github', name: 'GitHub', domains: ['github.com', 'github.io', 'githubusercontent.com', 'github.dev', 'github.blog', 'githubassets.com', 'githubstatus.com'] },
   { label: 'revolut', name: 'Revolut', domains: ['revolut.com', 'revolut.me'] },
-  { label: 'binance', name: 'Binance', domains: ['binance.com'], anyTld: true },
+  { label: 'binance', name: 'Binance', domains: ['binance.com', 'binance.vision'], anyTld: true },
   { label: 'swedbank', name: 'Swedbank', domains: ['swedbank.ee', 'swedbank.com'], anyTld: true },
   { label: 'luminor', name: 'Luminor', domains: ['luminor.ee'], anyTld: true },
   { label: 'privatbank', name: 'PrivatBank', domains: ['privatbank.ua', 'privat24.ua'], anyTld: true },
@@ -62,6 +62,8 @@ const BAIT = ['login', 'logon', 'signin', 'sign', 'verify', 'verification', 'sec
   'prize', 'claim', 'unlock', 'unban', 'appeal', 'recover', 'recovery', 'reset', 'confirm', 'trade', 'tradeoffer', 'offer', 'skins', 'skin',
   'cases', 'drop', 'drops', 'market', 'inventory', 'password', 'official', 'community', 'store', 'id', '2fa', 'guard', 'bank', 'check', 'event'];
 // ccTLDs and the classic endings: an ordinary-word brand name there is usually an ordinary site (telegram.com is a newspaper).
+// Endings given away for nothing are the exception.
+const CHEAP = /^(tk|ml|ga|cf|gq|cc|ws|pw|su)$/;
 const PLAIN_SUFFIX = /^(com|net|org|edu|gov|info|[a-z]{2}|(co|com|org|net|ac|gov|edu)\.[a-z]{2})$/;
 
 // Letters that look alike: Cyrillic and Greek twins, digits and pairs that read as one letter.
@@ -170,7 +172,7 @@ function checkHost(rawHost, allow) {
     let reason = null;
     if (!hosted) {
       if (label === b.label) {
-        if ((b.anyTld || b.word) && PLAIN_SUFFIX.test(p.publicSuffix)) return null;
+        if ((b.anyTld || b.word) && PLAIN_SUFFIX.test(p.publicSuffix) && !CHEAP.test(p.publicSuffix)) return null;
         reason = 'domain';
       } else {
         reason = matchLabel(shown, b, bs);
@@ -228,6 +230,8 @@ const PUBLISHERS = new Set(['steampowered.com', 'steamstatic.com', 'epicgames.co
 // Places where anyone can post a file: "try my game" in a chat is how accounts get stolen. Programs from here always ask.
 const SHARED = new Set(['discord.com', 'discordapp.com', 'discordapp.net', 'telegram.org', 't.me', 'whatsapp.com', 'vk.com', 'steamcommunity.com', 'steamusercontent.com', 'mega.nz', 'mediafire.com', 'dropbox.com', 'dropboxusercontent.com',
   'google.com', 'googleusercontent.com', 'live.com', 'sharepoint.com', 'wetransfer.com', 'gofile.io', 'file.io', 'pixeldrain.com', 'anonfiles.com', 'yadi.sk', 'yandex.ru', 'mail.ru', 'github.com', 'githubusercontent.com', 'itch.io', 'pastebin.com', 'ipfs.io']);
+// The real address of a known brand.
+const known = (host) => OFFICIAL.has(domainOf(host)) && !HOSTED.has(domainOf(host));
 const domainOf = (host) => tldts.getDomain(String(host || '')) || '';
 const official = (host) => PUBLISHERS.has(domainOf(host));
 const shared = (host) => SHARED.has(domainOf(host)) || HOSTED.has(domainOf(host));
@@ -244,4 +248,4 @@ function markOfTheWeb(file, url, referrer) {
   }
 }
 
-module.exports = { check, checkHost, official, shared, skeleton, distance, typo, marks, risky, markOfTheWeb, BRANDS };
+module.exports = { check, checkHost, official, shared, known, skeleton, distance, typo, marks, risky, markOfTheWeb, BRANDS };

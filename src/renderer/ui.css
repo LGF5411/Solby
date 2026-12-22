@@ -51,7 +51,7 @@ body.private #glow,body.private #stars{opacity:0}
 #spaces svg{flex:none}
 .space.on{color:var(--ink);background:var(--glass);box-shadow:inset 0 0 0 1px var(--edge),0 4px 12px -8px var(--sh)}
 .space .nm{display:none}.space.on .nm{display:inline}
-#pins{flex:0 1 auto;min-width:40px;max-width:40%;display:flex;gap:2px;overflow-x:auto;scrollbar-width:none}#pins:empty{display:none}
+#pins{flex:0 1 auto;min-width:40px;max-width:40%;height:100%;display:flex;align-items:center;gap:2px;overflow-x:auto;scrollbar-width:none}#pins:empty{display:none}
 .pin{position:relative;flex:none;width:38px;height:var(--tab);border-radius:10px;display:flex;align-items:center;justify-content:center}
 .pin .fav{width:18px;height:18px;border-radius:4px}
 .lobby{width:24px;height:24px;flex:none;border-radius:50%;display:flex;align-items:center;justify-content:center;background:#FFFFFF;box-shadow:inset 0 0 0 1px #C9CFCB}
@@ -154,7 +154,7 @@ body.side #favbar{padding-left:8px}
 body.side #sheet{margin-left:8px}
 body.side #spaces{margin:0 0 8px;align-self:stretch}
 body.side .space{flex:1}
-body.side #pins{flex-wrap:wrap;gap:4px;margin-bottom:6px}
+body.side #pins{height:auto;max-width:none;flex-wrap:wrap;gap:4px;margin-bottom:6px}
 body.side .pin{flex:1 0 40px;max-width:72px;background:var(--hover)}
 body.side .pin.on{background:var(--glass)}
 body.side .sep{display:none}
@@ -218,7 +218,7 @@ kbd{flex:none;font:inherit;font-size:var(--t-sub);color:var(--sub);font-variant-
 .sw{flex:none;position:relative;width:38px;height:22px;border-radius:11px;background:color-mix(in srgb,var(--ink) 48%,transparent);transition:background-color .2s ease}
 .sw::after{content:'';position:absolute;left:2px;top:2px;width:18px;height:18px;border-radius:50%;background:#FFFFFF;box-shadow:0 1px 3px rgba(20,10,40,.35);transition:transform .25s var(--spring)}
 [aria-checked=true]>.sw{background:var(--btn);box-shadow:none}
-[aria-checked=true]>.sw::after{transform:translateX(16px)}
+[aria-checked=true]>.sw::after{transform:translateX(16px);background:var(--btnink)}
 .rng{position:relative;height:34px;margin:4px 11px 0}
 .rng .track{position:absolute;left:0;right:0;top:15px;height:4px;border-radius:2px;background:color-mix(in srgb,var(--ink) 40%,transparent)}
 .rng .fill{position:absolute;left:0;top:15px;height:4px;border-radius:2px;background:var(--acc)}
