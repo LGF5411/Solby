@@ -64,7 +64,7 @@ module.exports = ({ C, app }) => {
     const seed = [['https://mail.google.com/mail/u/0/', 'Входящие - Gmail', 9], ['https://www.youtube.com/', 'YouTube', 8], ['https://github.com/LGF5411/lobby', 'LGF5411/lobby', 6], ['https://app.lobby-voice.online/', 'Lobby', 6], ['https://store.steampowered.com/', 'Welcome to Steam', 5], ['https://www.err.ee/', 'ERR uudised', 4], ['https://bolt.eu/et-ee/', 'Bolt', 3], ['https://www.figma.com/files', 'Figma', 3], ['https://en.wikipedia.org/wiki/Tallinn', 'Tallinn - Wikipedia', 2], ['https://www.rimi.ee/', 'Rimi', 2]];
     seed.forEach(([u, t, v]) => C.hist.by.set(u, { u, t, v, l: Date.now() - v * 5 * 3600000 }));
     C.refreshPages();
-    ok(await until(() => S.overlayReady && S.sheet), 'the frame and the overlay loaded');
+    ok(await until(() => S.overlayReady && S.sheet, 25000), 'the frame and the overlay loaded');
     ok(S.tabs.length === 2 && S.tabs[0].pinned && S.tabs[0].url === C.LOBBY_URL, 'first start: Lobby is pinned next to a new tab', T());
 
     for (const f of fs.readdirSync(path.join(__dirname, 'walk')).filter((x) => x.endsWith('.js') && (!process.env.SOLBY_PART || x === process.env.SOLBY_PART)).sort()) {

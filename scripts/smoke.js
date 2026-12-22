@@ -38,7 +38,10 @@ const run = (part) => new Promise((done) => {
   });
 });
 
-Promise.all(parts.map(run)).then((all) => {
+// On Windows all browsers share one screen and one keyboard focus, so there they take turns.
+const together = process.platform !== 'win32';
+const runAll = async () => { if (together) return Promise.all(parts.map(run)); const out = []; for (const p of parts) out.push(await run(p)); return out; };
+runAll().then((all) => {
   let bad = 0, sum = 0;
   for (const { part, r } of all) {
     console.log('\n' + part);

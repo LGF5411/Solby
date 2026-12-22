@@ -192,7 +192,7 @@ for (const f of files.filter((x) => /\.(js|html)$/.test(x) && !x.endsWith('icons
   const text = fs.readFileSync(f, 'utf8');
   for (const [, id] of text.matchAll(/['"#](i-[a-z0-9-]+)['"]/g)) ok(ids.has(id), path.relative(ROOT, f) + ' uses a missing icon ' + id);
   if (f.endsWith('.html')) {
-    for (const [, ref] of text.matchAll(/(?:src|href)="([^"#:]+)"/g)) ok(ref === 'boot.js' || fs.existsSync(path.join(path.dirname(f), ref)), path.relative(ROOT, f) + ' links a missing file ' + ref);
+    for (const [, ref] of text.matchAll(/(?:src|href)="([^"#:]+)"/g)) ok(/(^|\/)boot\.js$/.test(ref) || fs.existsSync(ref.startsWith('assets/') ? path.join(SRC, 'renderer', ref.slice(7)) : path.join(path.dirname(f), ref)), path.relative(ROOT, f) + ' links a missing file ' + ref);
     for (const [, ref] of text.matchAll(/solby:\/\/assets\/([^"]+)"/g)) ok(ref === 'boot.js' || fs.existsSync(path.join(SRC, 'renderer', ref)), path.relative(ROOT, f) + ' links a missing asset ' + ref);
   }
 }

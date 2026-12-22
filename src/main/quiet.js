@@ -70,10 +70,11 @@ class Quiet {
   cosmetic(event, url, msg) {
     if (!this.blocker || !this.o.isOn() || !event.senderFrame || this.o.skipSender(event.sender, url)) return undefined;
     const frame = event.senderFrame;
-    if (!frame.parent) return this.blocker.onInjectCosmeticFilters(event, url, msg);
-    const inFrame = {
-      insertCSS: (css) => frame.executeJavaScript('(()=>{const s=document.createElement("style");s.textContent=' + JSON.stringify(css) + ';(document.head||document.documentElement).appendChild(s)})()').catch(() => {}),
-      executeJavaScript: (js) => frame.executeJavaScript(js).catch(() => {})
+    const quiet = (run) => { try { run().catch(() => {}); } catch (e) { /* the page has gone */ } };
+    const wc = event.sender;
+    const inFrame = !frame.parent ? { insertCSS: (css, o) => quiet(() => wc.insertCSS(css, o)), executeJavaScript: (js) => quiet(() => frame.executeJavaScript(js)) } : {
+      insertCSS: (css) => quiet(() => frame.executeJavaScript('(()=>{const s=document.createElement("style");s.textContent=' + JSON.stringify(css) + ';(document.head||document.documentElement).appendChild(s)})()')),
+      executeJavaScript: (js) => quiet(() => frame.executeJavaScript(js))
     };
     return this.blocker.onInjectCosmeticFilters({ sender: inFrame, frameId: event.frameId, processId: event.processId }, url, msg);
   }

@@ -2,7 +2,7 @@
 // The look of every screen.
 module.exports = async ({ C, S, base, step, ok, until, shell, over, page, sky, wait }) => {
   const pop = (k, d) => { S.pop = null; C.openPop(k, S.anchors[{ menu: 'menu', mem: 'menu' }[k] || k] || S.anchors.menu, d); };
-  await step('01-today', async () => { await wait(1200); ok((await page('document.querySelectorAll(".tile").length')) >= 5, 'the new tab shows sites'); });
+  await step('01-today', async () => { await wait(1200); ok((await page('document.querySelectorAll(".tile").length')) >= 5, 'the new tab shows sites'); ok(await until(() => page('document.fonts.check("16px Onest") && [...document.fonts].some((f) => f.family.includes("Onest") && f.status === "loaded")')), 'in Solby\'s own typeface'); });
   await step('02-menu', async () => { pop('menu'); ok(await until(() => over('!!document.querySelector(".kpop .mrow")')), 'the menu opens'); });
   await step('03-sky', () => pop('sky'));
   await step('04-acct', () => pop('acct'));

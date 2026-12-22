@@ -577,6 +577,12 @@ function start() {
   if (DEV) require(path.resolve(DEV))({ C, app, os, setAccount: C.setAccount });
 }
 
+// A defect somewhere must not greet the person with a system error box: it is written down, and Solby goes on.
+process.on('uncaughtException', (e) => {
+  console.error('Uncaught', e);
+  try { const f = path.join(app.getPath('userData'), 'errors.log'); if (!fs.existsSync(f) || fs.statSync(f).size < 500000) fs.appendFileSync(f, new Date().toISOString() + ' ' + app.getVersion() + ' ' + (e && e.stack) + '\n'); } catch (x) { /* nothing more to do */ }
+});
+
 if (!DEV && !app.requestSingleInstanceLock()) app.quit();
 else {
   app.whenReady().then(start);

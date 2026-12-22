@@ -155,15 +155,18 @@ function pages(ses, secret) {
   };
   ses.protocol.handle('solby', (req) => {
     const u = new URL(req.url);
-    const rel = u.pathname === '/' ? u.hostname + '.html' : u.pathname.slice(1);
+    let rel = u.pathname === '/' ? u.hostname + '.html' : u.pathname.slice(1);
+    // solby://today/assets/… is the same as solby://assets/…: a page must get fonts from its own address, others are refused.
+    const shared = u.hostname === 'assets' || rel.startsWith('assets/');
+    if (shared) rel = rel.replace(/^assets\//, '');
     if (u.hostname !== 'assets' && (!PAGE_HOSTS.has(u.hostname) || (secret && !['today', 'blocked', 'error'].includes(u.hostname)))) return none();
     // The person's own new-tab picture: one fixed name, whatever file it is.
     if (rel === 'own-image') return C.settings.data.image && !secret ? answer(C.settings.data.image) : none();
     // The sky, the look and the language, known before the first paint, so nothing flashes white at night.
-    if (u.hostname === 'assets' && rel === 'boot.js') return new Response('window.SOLBY=' + JSON.stringify(C.boot()) + ';', { headers: { 'Content-Type': TYPES.js, 'Cache-Control': 'no-store', 'Cross-Origin-Resource-Policy': 'same-site' } });
-    if (u.hostname === 'assets' && rel === 'i18n.js') return new Response(allWords(), { headers: { 'Content-Type': TYPES.js, 'Cross-Origin-Resource-Policy': 'same-site' } });
+    if (shared && rel === 'boot.js') return new Response('window.SOLBY=' + JSON.stringify(C.boot()) + ';', { headers: { 'Content-Type': TYPES.js, 'Cache-Control': 'no-store', 'Cross-Origin-Resource-Policy': 'same-site' } });
+    if (shared && rel === 'i18n.js') return new Response(allWords(), { headers: { 'Content-Type': TYPES.js, 'Cross-Origin-Resource-Policy': 'same-site' } });
     if (!/^[a-z0-9][a-z0-9._/-]*$/i.test(rel) || rel.includes('..')) return none();
-    return answer(path.join(u.hostname === 'assets' ? ASSETS : PAGES, rel));
+    return answer(path.join(shared ? ASSETS : PAGES, rel));
   });
 }
 
