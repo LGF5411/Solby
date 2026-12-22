@@ -1,0 +1,78 @@
+'use strict';
+// Drives Solby in development (SOLBY_DEV=scripts/walk.js): walks through the screens, checks that things really happen
+// and, when SOLBY_SHOTS names a folder, takes a picture of every step (ImageMagick "import").
+const fs = require('fs');
+const path = require('path');
+const http = require('http');
+const { pathToFileURL } = require('url');
+
+module.exports = ({ C, app }) => {
+  const { S } = C;
+  const out = process.env.SOLBY_OUT || path.join(app.getPath('userData'), 'walk.json');
+  const dir = process.env.SOLBY_SHOTS || '';
+  const only = (process.env.SOLBY_ONLY || '').split(',').filter(Boolean);
+  const log = [];
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const until = async (fn, ms = 6000) => { for (const end = Date.now() + ms; Date.now() < end;) { try { if (await fn()) return true; } catch (e) { /* not yet */ } await wait(60); } return false; };
+  const shot = (name) => new Promise((res) => { if (!dir) return res(); return require('child_process').execFile('import', ['-window', 'root', path.join(dir, name + '.png')], () => res()); });
+  const shell = (js) => C.win.webContents.executeJavaScript(js, true);
+  const over = (js) => C.overlay.webContents.executeJavaScript(js, true);
+  const page = (js, t) => (t || C.activeTab()).view.webContents.executeJavaScript(js, true);
+  const ok = (cond, what, more) => { log.push({ ok: !!cond, what, more: cond ? undefined : more }); if (!cond) console.log('  ✗ ' + what + (more !== undefined ? '  → ' + JSON.stringify(more) : '')); };
+  const step = async (name, fn, ms = 700) => {
+    if (only.length && !only.some((o) => name.startsWith(o))) return;
+    try { await fn(); } catch (e) { ok(false, name + ' threw: ' + e.message); }
+    await wait(ms);
+    await shot(name);
+  };
+  const key = (k, mods = [], code) => C.handleKey({ type: 'keyDown', key: k, code: code || '', control: mods.includes('ctrl'), shift: mods.includes('shift'), alt: mods.includes('alt'), meta: false }, 'page');
+  const T = (list) => (list || S.tabs).map((t) => t.title || t.url);
+
+  // A small internet of its own, so the walk needs no network.
+  const pages = {
+    '/': '<title>Tallinn winter notes</title><style>body{font:17px/1.6 Georgia,serif;margin:0;color:#222}header{height:220px;background:linear-gradient(135deg,#2c3e66,#8fa6d8)}main{max-width:720px;margin:40px auto;padding:0 24px;height:3000px}</style><header></header><main><h1>Tallinn in December</h1><p>The sun rises a little after nine and sets before half past three.</p><p><a id="l" href="/two" target="_blank">Second page</a> <input id="i"></p></main>',
+    '/two': '<title>Second page</title><h1>Two</h1><a href="/">one</a>',
+    '/long': '<title>A very long page title that never seems to end, with news about games and films</title><h1>Long</h1>',
+    '/ask': '<title>Asks</title><h1>Asks to show notifications</h1><script>Notification.requestPermission().then(r=>document.title="answer "+r)</script>',
+    '/closer': '<title>Closer</title><script>setTimeout(()=>window.close(),600)</script>',
+    '/pop': '<title>Pops</title><script>setTimeout(()=>{window.r=window.open("/two")},200)</script>',
+    '/unload': '<title>Unload</title><input id=i><script>onbeforeunload=e=>{e.preventDefault();e.returnValue="x"}</script>',
+    '/media': '<title>Film</title><body style="background:#111"><video id=v width=640 height=360 loop></video><script>const c=document.createElement("canvas");c.width=640;c.height=360;const g=c.getContext("2d");let n=0;setInterval(()=>{g.fillStyle="hsl("+(n++%360)+" 60% 40%)";g.fillRect(0,0,640,360)},40);const a=new AudioContext(),o=a.createOscillator(),d=a.createMediaStreamDestination(),q=a.createGain();q.gain.value=.05;o.connect(q);q.connect(d);o.start();const s=c.captureStream(25);d.stream.getAudioTracks().forEach(t=>s.addTrack(t));v.srcObject=s;v.play().catch(e=>document.title=e.message)</script>'
+  };
+  const files = { '/photo.jpg.exe': 'MZ test', '/setup.exe': 'MZ test', '/notes.txt': 'hello '.repeat(200) };
+  const srv = http.createServer((q, r) => {
+    const u = q.url.split('?')[0];
+    if (files[u]) { r.setHeader('content-type', 'application/octet-stream'); r.setHeader('content-disposition', 'attachment'); r.end(files[u]); return; }
+    r.setHeader('content-type', 'text/html; charset=utf-8');
+    if (!pages[u]) r.statusCode = 404;
+    r.end('<!doctype html>' + (pages[u] || '<title>404</title>'));
+  });
+
+  (async () => {
+    await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+    const base = 'http://localhost:' + srv.address().port;
+    fs.mkdirSync(path.join(app.getPath('userData'), 'dl'), { recursive: true });
+    C.settings.data.dlDir = path.join(app.getPath('userData'), 'dl');
+    C.settings.data.lang = process.env.SOLBY_LANG || 'ru';
+    C.useLang();
+    C.settings.data.place = 'tallinn';
+    const sky = (s) => { C.settings.data.skyPick = s; S.pageKey = ''; C.broadcast(); };
+    sky(process.env.SOLBY_SKY || 'day');
+    const seed = [['https://mail.google.com/mail/u/0/', 'Входящие - Gmail', 9], ['https://www.youtube.com/', 'YouTube', 8], ['https://github.com/LGF5411/lobby', 'LGF5411/lobby', 6], ['https://app.lobby-voice.online/', 'Lobby', 6], ['https://store.steampowered.com/', 'Welcome to Steam', 5], ['https://www.err.ee/', 'ERR uudised', 4], ['https://bolt.eu/et-ee/', 'Bolt', 3], ['https://www.figma.com/files', 'Figma', 3], ['https://en.wikipedia.org/wiki/Tallinn', 'Tallinn - Wikipedia', 2], ['https://www.rimi.ee/', 'Rimi', 2]];
+    seed.forEach(([u, t, v]) => C.hist.by.set(u, { u, t, v, l: Date.now() - v * 5 * 3600000 }));
+    C.refreshPages();
+    ok(await until(() => S.overlayReady && S.sheet), 'the frame and the overlay loaded');
+    ok(S.tabs.length === 2 && S.tabs[0].pinned && S.tabs[0].url === C.LOBBY_URL, 'first start: Lobby is pinned next to a new tab', T());
+
+    for (const f of fs.readdirSync(path.join(__dirname, 'walk')).filter((x) => x.endsWith('.js') && (!process.env.SOLBY_PART || x === process.env.SOLBY_PART)).sort()) {
+      await require(path.join(__dirname, 'walk', f))({ C, S, app, base, step, ok, wait, until, shell, over, page, key, sky, T, srv, pathToFileURL });
+    }
+
+    const miss = new Set(Object.keys(require('../src/renderer/i18n').missing));
+    for (const wc of [C.win.webContents, C.overlay.webContents]) (await wc.executeJavaScript('Object.keys(SolbyI18n.missing)')).forEach((k) => miss.add(k));
+    ok(!miss.size, 'every phrase shown is translated', [...miss]);
+    fs.writeFileSync(out, JSON.stringify(log, null, 1));
+    S.quitting = true;
+    app.quit();
+  })().catch((e) => { log.push({ ok: false, what: 'walk stopped: ' + e.stack }); console.log(e.stack); fs.writeFileSync(out, JSON.stringify(log, null, 1)); S.quitting = true; app.quit(); });
+};

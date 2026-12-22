@@ -3,9 +3,9 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 const SEND = new Set([
-  'layout', 'tab:new', 'tab:select', 'tab:close', 'tab:pin', 'nav', 'omni:input', 'omni:hi', 'omni:enter', 'omni:blur', 'omni:pick',
-  'pop', 'pop:close', 'overlay:size', 'win', 'yesterday:restore', 'sky:set', 'place:set', 'search:set', 'quiet:toggle', 'quiet:support',
-  'vol:set', 'match', 'match:auto', 'rest:toggle', 'summary:close', 'dl', 'perm', 'site:reset', 'guard', 'find', 'find:close', 'zoom', 'devtools', 'default-browser', 'acct'
+  'layout', 'tab:new', 'tab:select', 'tab:close', 'tab:move', 'tab:menu', 'tab:act', 'space', 'split', 'nav', 'omni:input', 'omni:move', 'omni:enter', 'omni:blur', 'omni:leave', 'omni:pick',
+  'pop', 'pop:close', 'overlay:size', 'win', 'yesterday', 'set', 'page', 'private', 'quiet:support', 'vol:set', 'media', 'match', 'summary:close', 'dl', 'perm', 'popups',
+  'site:reset', 'site:clear', 'guard', 'find', 'zoom', 'star', 'fav', 'mem', 'toast', 'tool', 'quit', 'acct'
 ]);
 const ON = new Set(['state', 'focus-omni', 'relayout']);
 

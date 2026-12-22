@@ -25,8 +25,18 @@ function siteName(title, host) {
   return labels.slice(-two).join('.');
 }
 
+// What a new space starts with, until the person's own sites take over. Removed ones stay removed.
+const STARTERS = {
+  home: [['https://www.youtube.com/', 'YouTube'], ['https://mail.google.com/mail/', 'Gmail'], ['https://www.wikipedia.org/', 'Wikipedia'], ['https://app.lobby-voice.online/', 'Lobby'], ['https://www.google.com/maps', 'Maps']],
+  work: [['https://mail.google.com/mail/', 'Gmail'], ['https://calendar.google.com/', 'Calendar'], ['https://docs.google.com/document/', 'Docs'], ['https://drive.google.com/', 'Drive'], ['https://www.notion.so/', 'Notion']],
+  cinema: [['https://www.youtube.com/', 'YouTube'], ['https://www.twitch.tv/', 'Twitch'], ['https://vimeo.com/', 'Vimeo'], ['https://letterboxd.com/', 'Letterboxd'], ['https://www.imdb.com/', 'IMDb']],
+  play: [['https://store.steampowered.com/', 'Steam'], ['https://www.twitch.tv/', 'Twitch'], ['https://discord.com/app', 'Discord'], ['https://app.lobby-voice.online/', 'Lobby'], ['https://www.faceit.com/', 'FACEIT']]
+};
+
+// o.space: in a space other than Home only the sites used there count.
 function top(items, opts) {
   const o = opts || {};
+  const own = o.space && o.space !== 'home' ? o.space : '';
   const now = o.now || Date.now();
   const hidden = o.hidden || [];
   const by = new Map();
@@ -36,8 +46,10 @@ function top(items, opts) {
     if (!/^https?:$/.test(u.protocol) || hidden.includes(u.origin)) continue;
     if (/^accounts\.google\./.test(u.hostname)) continue; // sign-in pages are not places to return to
     if (/\/search$/.test(u.pathname) && u.searchParams.has('q')) continue; // search results
+    const visits = own ? (x.s && x.s[own]) || 0 : x.v || 1;
+    if (!visits) continue;
     const days = Math.max(0, (now - (x.l || 0)) / 86400000);
-    const w = (x.v || 1) * (days < 1 ? 1 : days < 7 ? 0.7 : days < 30 ? 0.4 : 0.15);
+    const w = visits * (days < 1 ? 1 : days < 7 ? 0.7 : days < 30 ? 0.4 : 0.15);
     let s = by.get(u.origin);
     if (!s) { s = { origin: u.origin, host: u.hostname, score: 0, best: x, l: 0, f: null }; by.set(u.origin, s); }
     s.score += w;
@@ -45,10 +57,20 @@ function top(items, opts) {
     if ((x.v || 0) > (s.best.v || 0) || ((x.v || 0) === (s.best.v || 0) && (x.l || 0) > (s.best.l || 0))) s.best = x;
     if (!s.f && x.f) s.f = x.f;
   }
-  return [...by.values()]
+  const list = [...by.values()]
     .sort((a, b) => b.score - a.score || b.l - a.l)
     .slice(0, o.limit || 10)
     .map((s) => ({ origin: s.origin, url: s.best.u, title: siteName(s.best.t, s.host), host: s.host.replace(/^www\./, ''), favicon: s.f }));
+  if (o.starters) {
+    const want = Math.min(5, o.limit || 10);
+    for (const [url, title] of STARTERS[o.space || 'home'] || []) {
+      const u = new URL(url);
+      if (list.length >= want) break;
+      if (hidden.includes(u.origin) || list.some((t) => t.origin === u.origin)) continue;
+      list.push({ origin: u.origin, url, title, host: u.hostname.replace(/^www\./, ''), favicon: null, starter: true });
+    }
+  }
+  return list;
 }
 
 module.exports = { top, siteName };

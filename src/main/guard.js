@@ -170,7 +170,7 @@ function checkHost(rawHost, allow) {
     let reason = null;
     if (!hosted) {
       if (label === b.label) {
-        if (b.anyTld || (b.word && PLAIN_SUFFIX.test(p.publicSuffix))) return null;
+        if ((b.anyTld || b.word) && PLAIN_SUFFIX.test(p.publicSuffix)) return null;
         reason = 'domain';
       } else {
         reason = matchLabel(shown, b, bs);
@@ -208,15 +208,29 @@ function check(url, allow) {
 }
 
 // Files that can run code on Windows. A second extension before them ("photo.jpg.exe") is a disguise.
-const RISKY = new Set(['exe', 'msi', 'msix', 'msixbundle', 'appx', 'bat', 'cmd', 'com', 'scr', 'pif', 'cpl', 'js', 'jse', 'vbs', 'vbe', 'wsf', 'wsh', 'ps1', 'psm1', 'hta', 'jar', 'lnk', 'reg', 'iso', 'img', 'vhd', 'vhdx', 'dll', 'msc', 'application', 'appref-ms']);
+const RISKY = new Set(['exe', 'msi', 'msix', 'msixbundle', 'appx', 'appxbundle', 'appinstaller', 'msp', 'mst', 'bat', 'cmd', 'com', 'scr', 'pif', 'cpl', 'js', 'jse', 'vb', 'vbs', 'vbe', 'ws', 'wsf', 'wsc', 'wsh', 'sct', 'ps1', 'ps1xml', 'psm1', 'psd1',
+  'hta', 'jar', 'lnk', 'url', 'website', 'scf', 'reg', 'inf', 'iso', 'img', 'vhd', 'vhdx', 'dll', 'ocx', 'sys', 'msc', 'application', 'appref-ms', 'chm', 'hlp', 'settingcontent-ms', 'library-ms', 'search-ms', 'searchconnector-ms', 'diagcab',
+  'gadget', 'xll', 'xbap', 'job', 'themepack', 'rdp', 'py', 'pyw']);
+// Ordinary installers and programs; everything else in RISKY is a script or a shortcut that people rarely mean to run.
+const PROGRAMS = new Set(['exe', 'msi', 'msix', 'msixbundle', 'appx', 'appxbundle', 'iso', 'img']);
 function risky(name) {
   const parts = String(name || '').toLowerCase().split('.');
   if (parts.length < 2) return null;
   const ext = parts[parts.length - 1];
   if (!RISKY.has(ext)) return null;
-  const disguised = parts.length > 2 && /^(jpe?g|png|gif|pdf|docx?|xlsx?|txt|mp[34]|zip|rar)$/.test(parts[parts.length - 2]);
-  return { ext, disguised };
+  const disguised = parts.length > 2 && /^(jpe?g|png|gif|webp|pdf|docx?|xlsx?|pptx?|txt|mp[34]|mkv|avi|zip|rar)$/.test(parts[parts.length - 2]);
+  return { ext, disguised, script: !PROGRAMS.has(ext) };
 }
+
+// Publishers whose downloads are their own programs.
+const PUBLISHERS = new Set(['steampowered.com', 'steamstatic.com', 'epicgames.com', 'battle.net', 'blizzard.com', 'riotgames.com', 'ea.com', 'ubisoft.com', 'gog.com', 'rockstargames.com', 'minecraft.net', 'roblox.com',
+  'nvidia.com', 'amd.com', 'intel.com', 'logitech.com', 'logitechg.com', 'razer.com', 'steelseries.com', 'corsair.com', 'obsproject.com', 'videolan.org', '7-zip.org', 'microsoft.com', 'visualstudio.com', 'python.org', 'nodejs.org', 'zoom.us', 'spotify.com', 'lobby-voice.online']);
+// Places where anyone can post a file: "try my game" in a chat is how accounts get stolen. Programs from here always ask.
+const SHARED = new Set(['discord.com', 'discordapp.com', 'discordapp.net', 'telegram.org', 't.me', 'whatsapp.com', 'vk.com', 'steamcommunity.com', 'steamusercontent.com', 'mega.nz', 'mediafire.com', 'dropbox.com', 'dropboxusercontent.com',
+  'google.com', 'googleusercontent.com', 'live.com', 'sharepoint.com', 'wetransfer.com', 'gofile.io', 'file.io', 'pixeldrain.com', 'anonfiles.com', 'yadi.sk', 'yandex.ru', 'mail.ru', 'github.com', 'githubusercontent.com', 'itch.io', 'pastebin.com', 'ipfs.io']);
+const domainOf = (host) => tldts.getDomain(String(host || '')) || '';
+const official = (host) => PUBLISHERS.has(domainOf(host));
+const shared = (host) => SHARED.has(domainOf(host)) || HOSTED.has(domainOf(host));
 
 // Mark of the Web: Windows SmartScreen and Defender treat the file as "from the internet".
 function markOfTheWeb(file, url, referrer) {
@@ -230,4 +244,4 @@ function markOfTheWeb(file, url, referrer) {
   }
 }
 
-module.exports = { check, checkHost, skeleton, distance, typo, marks, risky, markOfTheWeb, BRANDS };
+module.exports = { check, checkHost, official, shared, skeleton, distance, typo, marks, risky, markOfTheWeb, BRANDS };

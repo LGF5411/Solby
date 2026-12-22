@@ -1,7 +1,7 @@
 'use strict';
-// npm run smoke — opens Solby with a throwaway profile, walks through the main screens and quits.
-// On Linux with ImageMagick ("import") it also saves a screenshot of every step to ./smoke-shots
-// (run it under xvfb-run on a machine without a screen).
+// npm run smoke — opens Solby with throwaway profiles, walks through it (scripts/walk/*.js) and reports what works.
+// Each part runs in its own browser, side by side. On Linux with ImageMagick the first part also saves pictures to
+// ./smoke-shots; without a screen every part gets its own virtual one (xvfb-run).
 const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');
@@ -9,20 +9,40 @@ const path = require('path');
 const electron = require('electron');
 
 const root = path.join(__dirname, '..');
-const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'solby-smoke-'));
-const report = path.join(profile, 'smoke.json');
-const shots = process.platform === 'linux' ? path.join(root, 'smoke-shots') : '';
+const parts = fs.readdirSync(path.join(__dirname, 'walk')).filter((f) => f.endsWith('.js') && (!process.argv[2] || f.includes(process.argv[2]))).sort();
+const headless = process.platform === 'linux' && !process.env.DISPLAY;
+const shots = process.env.SOLBY_SHOTS !== undefined ? process.env.SOLBY_SHOTS : process.platform === 'linux' ? path.join(root, 'smoke-shots') : '';
 if (shots) fs.mkdirSync(shots, { recursive: true });
 
-const env = Object.assign({}, process.env, { SOLBY_SMOKE: '1', SOLBY_USERDATA: profile, SOLBY_SMOKE_OUT: report, SOLBY_SMOKE_SHOTS: shots });
-const args = [root].concat(process.platform === 'linux' ? ['--no-sandbox'] : []);
-const child = spawn(electron, args, { env, stdio: 'inherit' });
-child.on('exit', () => {
-  let r = null;
-  try { r = JSON.parse(fs.readFileSync(report, 'utf8')); } catch (e) { /* no report */ }
-  if (!r) { console.error('Smoke run gave no report.'); process.exit(1); }
-  const bad = r.log.filter((s) => s.error);
-  r.log.forEach((s) => console.log((s.error ? '✗ ' : '✓ ') + s.name.padEnd(16) + (s.layer || '—') + (s.error ? '  ' + s.error : '')));
-  if (shots) console.log('Screenshots: ' + shots);
-  process.exit(bad.length ? 1 : 0);
+const run = (part) => new Promise((done) => {
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'solby-smoke-'));
+  const report = path.join(profile, 'walk.json');
+  const env = Object.assign({}, process.env, { SOLBY_DEV: path.join(__dirname, 'walk.js'), SOLBY_PART: part, SOLBY_USERDATA: profile, SOLBY_OUT: report, SOLBY_SHOTS: /screens/.test(part) ? shots : '' });
+  const args = [root].concat(process.platform === 'linux' ? ['--no-sandbox'] : []);
+  const child = headless ? spawn('xvfb-run', ['-a', '-s', '-screen 0 1360x860x24', electron].concat(args), { env, stdio: ['ignore', 'pipe', 'pipe'] }) : spawn(electron, args, { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  let said = '';
+  const hear = (d) => { said += d; };
+  child.stdout.on('data', hear);
+  child.stderr.on('data', hear);
+  const limit = setTimeout(() => { said += '\n[too long]'; child.kill('SIGKILL'); }, 150000);
+  child.on('exit', () => {
+    clearTimeout(limit);
+    let r = null;
+    try { r = JSON.parse(fs.readFileSync(report, 'utf8')); } catch (e) { r = [{ ok: false, what: part + ' gave no report', more: said.slice(-1500) }]; }
+    const errors = said.split('\n').filter((l) => /^\[(ipc|page|store|quiet|danger)\]|Uncaught|UnhandledPromise|TypeError|ReferenceError/.test(l));
+    if (errors.length) r.push({ ok: false, what: part + ': errors in the log', more: errors.slice(0, 6) });
+    fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
+    done({ part, r });
+  });
+});
+
+Promise.all(parts.map(run)).then((all) => {
+  let bad = 0, sum = 0;
+  for (const { part, r } of all) {
+    console.log('\n' + part);
+    r.forEach((s) => { sum++; if (!s.ok) bad++; console.log((s.ok ? '  ✓ ' : '  ✗ ') + s.what + (s.ok || s.more === undefined ? '' : '  → ' + JSON.stringify(s.more))); });
+  }
+  console.log(bad ? '\n' + bad + ' of ' + sum + ' failed' : '\nAll ' + sum + ' checks passed');
+  if (shots) console.log('Pictures: ' + shots);
+  process.exit(bad ? 1 : 0);
 });

@@ -1,0 +1,558 @@
+'use strict';
+// Everything between the pages and the network or the computer: addresses, https, sign-in names,
+// permissions, screen sharing, downloads, certificates and private tabs.
+const { app, webContents, session, shell, desktopCapturer, dialog } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const C = require('./ctx');
+const guard = require('./guard');
+const signin = require('./signin');
+const { S } = C;
+
+const PAGE_HOSTS = new Set(['today', 'blocked', 'error', 'settings', 'history', 'favourites']);
+
+// ---------- is this address safe to open? ----------
+// Full stop only for real danger: a known phishing or malware address, or a fake of a known brand.
+// In the calm level only the unmistakable fakes stop; the rest is a note in "About this site".
+function verdict(url) {
+  if (!/^https?:/i.test(url || '')) return null;
+  const D = C.settings.data;
+  const host = C.hostOf(url);
+  if (D.allowHosts.includes(host)) return null;
+  const v = guard.check(url, D.allowHosts);
+  const listed = D.danger && C.danger ? C.danger.check(url) : null;
+  if (v && (listed || D.guard !== 'calm' || v.reason === 'lookalike')) return v; // it can say what is being faked and where the real one is
+  return listed ? { host, reason: 'listed', kind: listed, brand: '', real: '', marks: null, shown: host, suffix: '', realSuffix: '' } : null;
+}
+
+// Link clicks and redirects: the check runs before the page is fetched.
+function guardFrame(d) {
+  const v = verdict(d.url);
+  if (!v) return false;
+  if (d.resourceType === 'subFrame') return v.reason === 'listed'; // a dangerous frame just stays empty
+  const t = C.byWc.get(d.webContentsId);
+  setImmediate(() => {
+    if (t) { C.block(t, d.url, v); return; }
+    const wc = webContents.fromId(d.webContentsId);
+    const pw = wc && C.popupOf(wc);
+    if (pw && !pw.isDestroyed()) pw.close();
+    C.toast(v.brand ? C.t('Solby stopped a page that pretends to be {brand}: {host}', { brand: v.brand, host: v.host }) : C.t('Solby stopped a dangerous page: {host}', { host: v.host }), 'i-alert');
+  });
+  return true;
+}
+
+// ---------- https first ----------
+const LOCAL = /^(localhost|\d{1,3}(\.\d{1,3}){3}|\[.*\])$|\.(local|lan|home|internal|localhost|test|invalid|onion)$/i;
+
+function upgrade(d) {
+  const D = C.settings.data;
+  if (!D.httpsFirst || d.resourceType !== 'mainFrame' || d.method !== 'GET' || !/^http:/i.test(d.url)) return null;
+  let u;
+  try { u = new URL(d.url); } catch (e) { return null; }
+  if (LOCAL.test(u.hostname) || !u.hostname.includes('.') || (u.port && u.port !== '80') || S.httpOk.has(u.hostname) || D.httpHosts.includes(u.hostname)) return null;
+  const t = C.byWc.get(d.webContentsId);
+  if (!t) return null;
+  // The https page sent the browser back to http, or this has gone round a few times: the site wants http.
+  const was = t.upgrade;
+  const again = was && was.from === d.url && C.now() - was.at < 10000 ? was.n + 1 : 1;
+  if ((was && was.host === u.hostname && was.req === d.id) || again > 2) { S.httpOk.add(u.hostname); t.upgrade = null; return null; }
+  u.protocol = 'https:';
+  const mine = { host: u.hostname, from: d.url, req: d.id, n: again, at: C.now(), open: true };
+  t.upgrade = mine;
+  // A silent https port would keep the person waiting; http gets its turn after four seconds.
+  setTimeout(() => { const wc = C.wcOf(t); if (t.upgrade === mine && mine.open && wc && t.loading) httpFallback(t, wc, -118, u.href); }, 4000);
+  return u.href;
+}
+
+// No https there: open the plain page, marked "Not secure". A bad certificate on an address the person
+// typed is not a reason to go around it, so that one shows the warning instead.
+function httpFallback(t, wc, code, url) {
+  if (!/^https:/i.test(url)) return false;
+  const host = C.hostOf(url);
+  const auto = t.upgrade && t.upgrade.open && t.upgrade.host === host;
+  const typed = S.typedHost === host;
+  const refused = [-100, -101, -102, -107, -109, -113, -118, -7, -324, -310, -120].includes(code);
+  if (!(refused && (auto || typed)) && !(auto && code <= -200 && code > -300)) return false;
+  const next = auto ? t.upgrade.from : url.replace(/^https:/i, 'http:');
+  t.upgrade = null;
+  t.failedHttps = url;
+  S.typedHost = '';
+  S.httpOk.add(host);
+  setImmediate(() => C.go(t, next));
+  return true;
+}
+
+// ---------- Google sign-in (see signin.js) ----------
+const signinWc = new Map(); // webContents id → 'chromeless' | 'firefox' while it shows Google's sign-in host
+const signinMode = () => (C.settings.data.googleUa === 'firefox' ? 'firefox' : 'chromeless');
+const signinUA = (mode) => (mode === 'firefox' ? signin.firefox(process.platform, C.now()) : signin.chromeless(C.UA));
+
+// The name a page sees (navigator.userAgent) and the name its requests carry must match.
+// Chromium reloads the page when the name changes during a load, so Solby changes it only between loads:
+// right before its own loadURL, or by restarting a link or redirect that crosses the sign-in boundary.
+function applySignin(wc, url) {
+  if (!C.alive(wc)) return;
+  const want = signin.isSignin(url) ? signinUA(signinMode()) : C.UA;
+  if (wc.getUserAgent() !== want) wc.setUserAgent(want);
+}
+
+function watchSignin(wc) {
+  const underSigninName = () => wc.getUserAgent() !== C.UA;
+  const restart = (e, url) => { e.preventDefault(); setImmediate(() => { if (C.alive(wc)) { applySignin(wc, url); wc.loadURL(url).catch(() => {}); } }); };
+  // Into the sign-in page: links there are plain GETs, so restart them under the sign-in name.
+  // Out of it to Google's own services (Gmail, YouTube): plain GETs too, restart them under the usual name.
+  // Out of it to any other site: a form may be posting the sign-in result (Sign in with Google), so let it go.
+  wc.on('will-navigate', (e) => {
+    if (e.defaultPrevented) return;
+    const into = signin.isSignin(e.url);
+    if (into ? !underSigninName() : underSigninName() && signin.isGoogleService(e.url)) restart(e, e.url);
+  });
+  // Redirects crossing the boundary (Gmail → sign-in, sign-in → Gmail) are GETs: restart them both ways.
+  wc.on('will-redirect', (e) => { if (e.isMainFrame && !e.defaultPrevented && signin.isSignin(e.url) !== underSigninName()) restart(e, e.url); });
+  // Requests of the page follow the page that is shown.
+  wc.on('did-navigate', (_e, url) => { if (signin.isSignin(url)) signinWc.set(wc.id, signinMode()); else signinWc.delete(wc.id); });
+  // A page that left the sign-in host by itself gets the usual name back once it has loaded.
+  wc.on('did-stop-loading', () => applySignin(wc, wc.getURL()));
+  const id = wc.id;
+  wc.once('destroyed', () => signinWc.delete(id));
+}
+
+// Google showed "Couldn't sign you in": try once more looking like Firefox, then just explain.
+function signinRefused(wc, url) {
+  if (C.settings.data.googleUa !== 'firefox') {
+    C.settings.data.googleUa = 'firefox';
+    C.settings.save();
+    C.toast(C.t('Google didn’t accept Solby. Trying again in Firefox mode…'), 'i-shield');
+    const next = signin.retryUrl(url);
+    setTimeout(() => { if (C.alive(wc)) { applySignin(wc, next); wc.loadURL(next).catch(() => {}); } }, 600);
+  } else C.toast(C.t('Google refused this sign-in again. Wait a few minutes and try once more.'), 'i-info');
+}
+
+// ---------- solby:// — Solby's own pages and its frame ----------
+// Files are read here and answered directly: file:// has no special rights in Solby (see electronFuses in package.json).
+const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', woff2: 'font/woff2', txt: 'text/plain; charset=utf-8', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', avif: 'image/avif', gif: 'image/gif' };
+let words = '';
+function allWords() {
+  if (words) return words;
+  const dir = path.join(C.SRC, 'renderer');
+  words = [path.join(dir, 'i18n.js'), ...fs.readdirSync(path.join(dir, 'lang')).filter((f) => f.endsWith('.js')).map((f) => path.join(dir, 'lang', f))].map((f) => fs.readFileSync(f, 'utf8')).join('\n;\n');
+  return words;
+}
+
+function pages(ses, secret) {
+  const PAGES = path.join(C.SRC, 'pages');
+  const ASSETS = path.join(C.SRC, 'renderer');
+  const none = () => new Response('Not found', { status: 404 });
+  const answer = async (file) => {
+    const type = TYPES[path.extname(file).slice(1).toLowerCase()];
+    if (!type) return none();
+    try {
+      const body = await fs.promises.readFile(file);
+      const h = { 'Content-Type': type, 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Cross-Origin-Resource-Policy': 'same-site' };
+      if (/^text\/html/.test(type)) h['Content-Security-Policy'] = "frame-ancestors 'none'";
+      return new Response(body, { headers: h });
+    } catch (e) { return none(); }
+  };
+  ses.protocol.handle('solby', (req) => {
+    const u = new URL(req.url);
+    const rel = u.pathname === '/' ? u.hostname + '.html' : u.pathname.slice(1);
+    if (u.hostname !== 'assets' && (!PAGE_HOSTS.has(u.hostname) || (secret && !['today', 'blocked', 'error'].includes(u.hostname)))) return none();
+    // The person's own new-tab picture: one fixed name, whatever file it is.
+    if (rel === 'own-image') return C.settings.data.image && !secret ? answer(C.settings.data.image) : none();
+    // The sky, the look and the language, known before the first paint, so nothing flashes white at night.
+    if (u.hostname === 'assets' && rel === 'boot.js') return new Response('window.SOLBY=' + JSON.stringify(C.boot()) + ';', { headers: { 'Content-Type': TYPES.js, 'Cache-Control': 'no-store', 'Cross-Origin-Resource-Policy': 'same-site' } });
+    if (u.hostname === 'assets' && rel === 'i18n.js') return new Response(allWords(), { headers: { 'Content-Type': TYPES.js, 'Cross-Origin-Resource-Policy': 'same-site' } });
+    if (!/^[a-z0-9][a-z0-9._/-]*$/i.test(rel) || rel.includes('..')) return none();
+    return answer(path.join(u.hostname === 'assets' ? ASSETS : PAGES, rel));
+  });
+}
+
+// ---------- one session (the usual one or the private one) ----------
+function setup(ses, secret) {
+  let langs = [];
+  try { langs = app.getPreferredSystemLanguages(); } catch (e) { /* not on this system */ }
+  if (C.lang && !langs.some((l) => l.toLowerCase().startsWith(C.lang))) langs.push(C.lang);
+  if (!langs.some((l) => /^en/i.test(l))) langs.push('en-US', 'en');
+  ses.setUserAgent(C.UA, [...new Set(langs.flatMap((l) => [l, l.split('-')[0]]))].join(','));
+  try {
+    const can = ses.availableSpellCheckerLanguages;
+    const want = [...new Set(langs.map((l) => can.find((c) => c.toLowerCase() === l.toLowerCase()) || can.find((c) => c.split('-')[0] === l.split('-')[0].toLowerCase())).filter(Boolean))].slice(0, 4);
+    if (process.platform !== 'darwin' && want.length) ses.setSpellCheckerLanguages(want);
+  } catch (e) { /* no dictionary */ }
+
+  // Google's sign-in host gets the sign-in name in the request headers too (main document and its own requests).
+  ses.webRequest.onBeforeSendHeaders({ urls: signin.hookUrls() }, (d, cb) => {
+    const mode = d.resourceType === 'mainFrame' ? (signin.isSignin(d.url) ? signinMode() : null) : signinWc.get(d.webContentsId) || null;
+    if (!mode) return cb({});
+    const h = {};
+    for (const [k, v] of Object.entries(d.requestHeaders)) {
+      if (/^user-agent$/i.test(k) || (mode === 'firefox' && /^sec-ch-ua/i.test(k))) continue;
+      h[k] = v;
+    }
+    h['User-Agent'] = signinUA(mode);
+    return cb({ requestHeaders: h });
+  });
+  ses.registerPreloadScript({ type: 'frame', id: 'solby-page', filePath: path.join(C.SRC, 'preload', 'page.js') });
+
+  pages(ses, secret);
+  permissions(ses, secret);
+  ses.on('will-download', (_e, item, wc) => download(item, wc, secret));
+}
+
+// ---------- permissions ----------
+// Harmless ones that every browser gives without a question.
+const ALWAYS = new Set(['fullscreen', 'pointerLock', 'clipboard-sanitized-write', 'keyboardLock', 'speaker-selection', 'mediaKeySystem', 'screen-wake-lock', 'persistent-storage', 'background-sync', 'sensors']);
+const KINDS = {
+  geolocation: 'geo', 'geolocation-approximate': 'geo', notifications: 'notify', 'display-capture': 'screen', midiSysex: 'midi', midi: 'midi', 'clipboard-read': 'clipboard',
+  'idle-detection': 'idle', 'storage-access': 'storage', 'top-level-storage-access': 'storage', fileSystem: 'files', vr: 'vr',
+  'local-network': 'lan', 'local-network-access': 'lan', 'loopback-network': 'lan'
+};
+function kindOf(perm, d) {
+  if (perm === 'media') {
+    const m = (d && d.mediaTypes) || [];
+    return m.includes('video') && m.includes('audio') ? 'camMic' : m.includes('video') ? 'cam' : m.includes('audio') ? 'mic' : null;
+  }
+  if (perm === 'openExternal') { try { return 'external:' + new URL(d.externalURL).protocol.replace(':', ''); } catch (e) { return null; } }
+  return Object.prototype.hasOwnProperty.call(KINDS, perm) ? KINDS[perm] : null;
+}
+// Links that hand a command to the computer instead of opening an app.
+const BAD_SCHEMES = /^(file|javascript|data|vbscript|ms-msdt|search-ms|search|ms-officecmd|ms-cxh|ms-cxh-full|res|mk|shell|hcp|its|ms-its|mhtml|jar|ldap|wscript|cmd|powershell|ms-appinstaller):?$/i;
+
+const hushed = (origin) => C.settings.data.spaces[C.settings.data.space].hush && C.hostOf(origin) !== C.LOBBY_HOST;
+
+function permissions(ses, secret) {
+  const P = () => (secret ? S.privPerms || (S.privPerms = {}) : C.settings.data.perms);
+  ses.setPermissionRequestHandler((wc, perm, cb, d) => {
+    if (ALWAYS.has(perm)) return cb(true);
+    const url = (d && d.requestingUrl) || (wc && wc.getURL()) || '';
+    const origin = C.originOf(url);
+    if (!origin || C.isInternal(url)) return cb(false);
+    const kind = kindOf(perm, d);
+    if (!kind) return cb(false);
+    if (kind === 'screen') return cb(true); // the question with the choice of windows follows (display media, below)
+    if (kind === 'storage') return cb(true); // "stay signed in" for embedded players; the browser already limits it
+    const t = wc && C.byWc.get(wc.id);
+    const ext = kind.startsWith('external:');
+    if (ext && BAD_SCHEMES.test(kind.slice(9))) { C.toast(C.t('Solby stopped {host} from giving your computer a command', { host: C.hostOf(origin) }), 'i-alert'); return cb(false); }
+    const yes = () => { if (t && /^(cam|mic|camMic)$/.test(kind)) t.capture = true; cb(true); };
+    let prev = P()[origin + '|' + kind];
+    if (!prev && (kind === 'cam' || kind === 'mic') && P()[origin + '|camMic'] === 'allow') prev = 'allow';
+    if (ext && prev === 'allow' && !C.touched(t)) prev = ''; // a remembered app still needs a click
+    if (prev) return prev === 'allow' ? yes() : cb(false);
+    if (!t) return cb(false);
+    if (kind === 'notify' && hushed(origin)) return cb(false); // asked in a quiet space: not now, and not remembered
+    // The same page asking the same thing twice is one question.
+    const same = S.perms.find((p) => p.tabId === t.id && p.origin === origin && p.kind === kind);
+    if (same) { const first = same.cb; same.cb = (a) => { first(a); if (a) yes(); else cb(false); }; return undefined; }
+    S.perms.push({ id: ++seq, tabId: t.id, origin, kind, cb: (a) => (a ? yes() : cb(false)), external: d && d.externalURL });
+    C.broadcast();
+    return undefined;
+  });
+  ses.setPermissionCheckHandler((wc, perm, origin, d) => {
+    if (ALWAYS.has(perm)) return true;
+    const o = C.originOf(origin) || origin;
+    const p = P();
+    if (perm === 'media') { const k = d && d.mediaType === 'video' ? 'cam' : 'mic'; return p[o + '|' + k] === 'allow' || p[o + '|camMic'] === 'allow'; }
+    const kind = kindOf(perm, d || {});
+    if (kind === 'notify' && hushed(o)) return false;
+    return !!kind && p[o + '|' + kind] === 'allow';
+  });
+  // Screen sharing: the person picks the window or the screen, with or without sound.
+  ses.setDisplayMediaRequestHandler((req, cb) => {
+    const answer = (v) => { try { cb(v || {}); } catch (e) { /* the page already gave up */ } };
+    const wc = req.frame ? webContents.fromFrame(req.frame) : null;
+    const t = wc && C.byWc.get(wc.id);
+    const origin = C.originOf(req.securityOrigin || (req.frame && req.frame.url) || '');
+    if (!t || !origin) return answer();
+    desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 320, height: 200 } }).then((list) => {
+      if (!S.tabs.includes(t)) return answer();
+      const shots = list.filter((s) => !s.thumbnail.isEmpty()).slice(0, 24).map((s) => ({ id: s.id, name: s.name, screen: s.id.startsWith('screen:'), img: s.thumbnail.toDataURL() }));
+      if (!shots.length) return answer();
+      S.perms.push({
+        id: ++seq, tabId: t.id, origin, kind: 'screen', once: true, shots,
+        cb: (ok, more) => {
+          const s = ok && list.find((x) => x.id === (more && more.shot));
+          if (!s) return answer();
+          t.capture = true;
+          return answer({ video: s, audio: more.sound && process.platform === 'win32' ? 'loopback' : undefined });
+        }
+      });
+      C.broadcast();
+      return undefined;
+    }).catch(() => answer());
+    return undefined;
+  });
+}
+let seq = 0;
+
+function answerPerm(d) {
+  const p = S.perms.find((x) => x.id === (d && d.id));
+  if (!p) return;
+  S.perms = S.perms.filter((x) => x !== p);
+  const t = C.tabById(p.tabId);
+  // A hurried "Block" for the camera or microphone lasts until Solby closes, not for ever.
+  const passing = !d.allow && /^(cam|mic|camMic)$/.test(p.kind);
+  if (d.remember && !p.once && !passing) {
+    if (t && t.private) (S.privPerms || (S.privPerms = {}))[p.origin + '|' + p.kind] = d.allow ? 'allow' : 'block';
+    else { C.settings.data.perms[p.origin + '|' + p.kind] = d.allow ? 'allow' : 'block'; C.settings.save(); }
+  }
+  p.cb(!!d.allow, d);
+  C.focusPage();
+  C.broadcast();
+}
+
+// ---------- certificates ----------
+// One host with one certificate, this run only, and only after the person said so on the error page.
+function certificates() {
+  app.on('certificate-error', (e, _wc, url, _err, cert, cb) => {
+    let host = '';
+    try { host = new URL(url).host; } catch (x) { /* not an address */ }
+    S.certSeen = { host, print: cert.fingerprint };
+    if (host && S.certOk.get(host) === cert.fingerprint) { e.preventDefault(); cb(true); } else cb(false);
+  });
+  // A site asks who the person is (ID card, work certificate): never answered without a choice.
+  app.on('select-client-certificate', (e, wc, url, list, cb) => {
+    e.preventDefault();
+    const t = C.byWc.get(wc.id);
+    const origin = C.originOf(url);
+    const known = S.idCards && S.idCards[origin];
+    const same = known && list.find((c) => c.fingerprint === known);
+    if (same) return cb(same);
+    if (!t || !list.length) return cb();
+    S.perms.push({
+      id: ++seq, tabId: t.id, origin, kind: 'cert', once: true, certs: list.slice(0, 12).map((c) => ({ id: c.fingerprint, name: c.subjectName, by: c.issuerName })),
+      cb: (ok, more) => {
+        const c = ok && list.find((x) => x.fingerprint === (more && more.cert));
+        if (c) { S.idCards = S.idCards || {}; S.idCards[origin] = c.fingerprint; cb(c); } else cb();
+      }
+    });
+    C.broadcast();
+    return undefined;
+  });
+}
+
+function trustOnce(t) {
+  const url = t && t.error && t.error.url;
+  if (!url || !(t.error.code <= -200 && t.error.code > -300)) return;
+  const host = new URL(url).host;
+  if (S.certSeen && S.certSeen.host === host) S.certOk.set(host, S.certSeen.print);
+  C.go(t, url);
+}
+
+// ---------- downloads ----------
+const BIDI = /[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+let dlSeq = 0;
+
+// A free name in the folder: neither a file on disk nor one that another download is about to write.
+function freeName(dir, name, self) {
+  const ext = path.extname(name), stem = path.basename(name, ext);
+  let file = path.join(dir, name);
+  const taken = (f) => fs.existsSync(f) || S.downloads.some((d) => d !== self && d.item && d.file === f);
+  for (let n = 1; taken(file) && n < 1000; n++) file = path.join(dir, stem + ' (' + n + ')' + ext);
+  return file;
+}
+
+function downloadDir() {
+  const d = C.settings.data.dlDir;
+  try { if (d && fs.statSync(d).isDirectory()) return d; } catch (e) { /* the folder is gone */ }
+  return app.getPath('downloads');
+}
+
+// Which programs need a question before they are kept. Scripts, disguised names and drive-by files always do.
+// An ordinary installer the person clicked on, over https, from a site Solby has seen before, does not:
+// Windows still checks it when it starts (Mark of the Web).
+function needsAsk(risky, item, url, ref) {
+  if (!risky) return false;
+  const level = C.settings.data.guard;
+  if (risky.disguised || risky.script) return true;
+  if (level === 'strict') return true;
+  const from = C.hostOf(ref), at = C.hostOf(url.replace(/^blob:/i, ''));
+  if (!/^(https|blob):/i.test(url) || !item.hasUserGesture()) return true;
+  if (level === 'calm') return false;
+  if (guard.shared(from) || guard.shared(at)) return true;
+  return !guard.official(from || at) && !C.hist.known(from || at, C.now() - 86400000);
+}
+
+function download(item, wc, secret) {
+  const raw = item.getFilename() || 'download';
+  const name = raw.replace(BIDI, '').replace(/[\u0000-\u001f]/g, '').slice(-200) || 'download';
+  const url = item.getURL();
+  const ref = wc && !wc.isDestroyed() ? wc.getURL() : '';
+  const risky = guard.risky(name);
+  if (risky && raw !== name) risky.disguised = true;
+  const t = wc && !wc.isDestroyed() ? C.byWc.get(wc.id) : null;
+  const d = { id: ++dlSeq, name, file: '', url, ref, total: item.getTotalBytes(), got: 0, speed: 0, state: 'progressing', risky, item, at: C.now(), from: t ? t.id : 0, secret };
+  const listed = C.settings.data.danger && C.danger ? C.danger.check(url) : null;
+  if (listed) d.risky = Object.assign(d.risky || { ext: path.extname(name).slice(1) }, { listed });
+  // A program goes to a holding file that can't run (.solby-hold) and reaches the folder only after "Keep".
+  // Pausing alone is not enough: a small file can finish before the pause takes hold.
+  if (listed || needsAsk(risky, item, url, ref)) {
+    // In the same folder, so "Keep" is a rename and not a copy from one drive to another.
+    d.hold = path.join(downloadDir(), '.' + process.pid + '-' + d.id + '-' + C.now() + '.solby-hold');
+    d.state = 'asking';
+    item.setSavePath(d.hold);
+  } else if (C.settings.data.dlAsk) {
+    item.setSaveDialogOptions({ defaultPath: path.join(downloadDir(), name) });
+  } else {
+    d.file = freeName(downloadDir(), name);
+    d.name = path.basename(d.file);
+    item.setSavePath(d.file);
+  }
+  S.downloads.unshift(d);
+  if (t) leaveTab(t, wc);
+  if (S.downloads.length > 200) S.downloads = S.downloads.filter((x, i) => i < 200 || x.item);
+  if (S.match.on && d.state !== 'asking') { item.pause(); d.byMatch = true; S.match.dl++; }
+  let lastAt = C.now(), lastGot = 0;
+  item.on('updated', (_ev, st) => {
+    d.got = item.getReceivedBytes();
+    d.total = item.getTotalBytes();
+    const n = C.now();
+    if (n - lastAt > 900) { d.speed = Math.max(0, Math.round((d.got - lastGot) / ((n - lastAt) / 1000))); lastAt = n; lastGot = d.got; }
+    if (!d.file && !d.hold && item.getSavePath()) { d.file = item.getSavePath(); d.name = path.basename(d.file); }
+    if (d.state !== 'asking') d.state = st === 'interrupted' ? 'interrupted' : item.isPaused() ? 'paused' : 'progressing';
+    C.broadcastSoon();
+  });
+  item.once('done', (_ev, st) => {
+    if (!d.file && !d.hold) d.file = item.getSavePath() || '';
+    if (d.file && !d.hold) d.name = path.basename(d.file);
+    d.got = item.getReceivedBytes();
+    d.item = null;
+    d.fetched = st;
+    if (S.quitAsk && !busy().length) { S.quitAsk = false; }
+    if (d.state === 'asking' && st === 'completed') { C.broadcast(); return; }
+    if (d.state === 'asking') { dropHeld(d); d.state = st; C.broadcast(); return; }
+    finish(d, st);
+  });
+  C.broadcast();
+}
+
+// The address turned out to be a file. The tab goes back to the page it shows; one opened only for the file closes.
+function leaveTab(t, wc) {
+  t.want = null;
+  const at = wc.getURL();
+  if (at && at !== 'about:blank') { if (!C.isInternal(at) || !t.error) t.url = at; C.saveTabs(); return; }
+  setImmediate(() => {
+    if (!S.tabs.includes(t) || C.wcOf(t) !== wc) return;
+    t.url = C.HOME; // nothing worth reopening
+    if (C.shown().length > 1) C.closeTab(t.id); else C.go(t, C.HOME);
+  });
+}
+
+const busy = () => S.downloads.filter((d) => d.item && (d.state === 'progressing' || d.state === 'paused'));
+
+async function finish(d, st) {
+  if (st === 'completed' && d.hold) {
+    d.file = freeName(downloadDir(), d.name, d);
+    d.name = path.basename(d.file);
+    try { fs.renameSync(d.hold, d.file); } catch (e) { try { await fs.promises.copyFile(d.hold, d.file); await fs.promises.unlink(d.hold); } catch (e2) { st = 'interrupted'; } }
+  }
+  d.hold = null;
+  d.state = st;
+  if (st === 'completed') {
+    guard.markOfTheWeb(d.file, d.secret ? '' : d.url, d.secret ? '' : d.ref);
+    C.toast(C.t('Downloaded {name}', { name: d.name }), 'i-download', d.risky ? { label: C.t('Show in folder'), run: () => shell.showItemInFolder(d.file) } : { label: C.t('Open'), run: () => shell.openPath(d.file) });
+  } else if (st === 'interrupted') C.toast(C.t('{name} did not finish downloading', { name: d.name }), 'i-info');
+  keepList();
+  C.broadcast();
+}
+
+// The list outlives a restart; the files are where they were saved.
+function keepList() {
+  C.saved.data.downloads = S.downloads.filter((d) => !d.secret && !d.item && d.state !== 'asking').slice(0, 60)
+    .map((d) => ({ name: d.name, file: d.file, url: /^https?:/i.test(d.url) ? d.url.slice(0, 2000) : '', total: d.total || d.got, state: d.state, risky: d.risky || null, at: d.at }));
+  C.saved.save();
+}
+
+function loadList() {
+  S.downloads = (C.saved.data.downloads || []).filter((d) => d && typeof d.name === 'string').map((d) => Object.assign({}, d, { id: ++dlSeq, got: d.total, item: null }));
+}
+
+function dropHeld(d) {
+  if (d.item) { try { d.item.cancel(); } catch (e) { /* already done */ } }
+  if (d.hold) { try { fs.unlinkSync(d.hold); } catch (e) { /* not written yet */ } }
+  d.hold = null;
+  d.state = 'cancelled';
+}
+
+function dlAct(d) {
+  const x = S.downloads.find((y) => y.id === (d && d.id));
+  const a = d && d.action;
+  if (a === 'clear') { S.downloads.filter((y) => y.item && y.state === 'interrupted').forEach((y) => y.item.cancel()); S.downloads = S.downloads.filter((y) => y.item || y.state === 'asking'); keepList(); if (!S.downloads.length) C.closePop(); C.broadcast(); return; }
+  if (a === 'folder') { shell.openPath(downloadDir()); return; }
+  if (!x) return;
+  if (a === 'open' || a === 'show') {
+    if (!x.file || !fs.existsSync(x.file)) { x.missing = true; C.broadcast(); return; }
+    if (a === 'open') shell.openPath(x.file); else shell.showItemInFolder(x.file);
+  } else if (a === 'cancel' && x.item) x.item.cancel();
+  else if (a === 'pause' && x.item) { x.item.pause(); x.state = 'paused'; }
+  else if (a === 'resume' && x.item) { if (x.item.canResume()) x.item.resume(); x.state = 'progressing'; x.byMatch = false; }
+  else if (a === 'retry' && x.url && !x.item) { S.downloads = S.downloads.filter((y) => y !== x); (x.secret ? privateSession() : C.ses).downloadURL(x.url); }
+  else if (a === 'keep' && x.state === 'asking') { if (x.item) { x.state = 'progressing'; if (x.item.getState() === 'interrupted' && x.item.canResume()) x.item.resume(); } else finish(x, x.fetched || 'interrupted'); }
+  else if (a === 'discard' && x.state === 'asking') { dropHeld(x); keepList(); }
+  C.broadcast();
+}
+
+// Files nobody answered about before the last exit.
+function sweepHeld() {
+  fs.promises.readdir(downloadDir()).then((l) => l.filter((f) => /^\.\d+-\d+-\d+\.solby-hold$/.test(f)).forEach((f) => fs.promises.unlink(path.join(downloadDir(), f)).catch(() => {}))).catch(() => {});
+}
+
+async function pickFolder() {
+  const r = await dialog.showOpenDialog(C.win, { properties: ['openDirectory', 'createDirectory'], defaultPath: downloadDir() });
+  if (!r.canceled && r.filePaths[0]) { C.settings.data.dlDir = r.filePaths[0]; C.settings.save(); }
+}
+
+// ---------- private tabs ----------
+function privateSession() {
+  if (!C.priv) {
+    C.priv = session.fromPartition(C.PRIVATE, { cache: false });
+    setup(C.priv, true);
+    if (C.quiet) C.quiet.attach(C.priv);
+  }
+  return C.priv;
+}
+
+// The last private tab is closed: nothing of it stays, not even in memory.
+function forgetPrivate() {
+  S.privPerms = {};
+  S.downloads = S.downloads.filter((d) => !d.secret || d.item);
+  if (!C.priv) return;
+  C.priv.clearStorageData().catch(() => {});
+  C.priv.clearCache().catch(() => {});
+  C.priv.clearAuthCache().catch(() => {});
+}
+
+// Solby's own requests (search hints, safety lists) travel without the person's cookies.
+let service = null;
+const priv0 = () => service || (service = session.fromPartition('solby-service', { cache: false }));
+
+// ---------- clear browsing data ----------
+async function clearData(what) {
+  const w = what || {};
+  const since = { hour: C.now() - 3600000, day: C.now() - 86400000, week: C.now() - 7 * 86400000 }[w.range] || 0;
+  if (w.history) {
+    C.hist.clearSince(since);
+    S.closed = [];
+    C.saved.data.closed = [];
+    C.saved.data.yesterday = C.saved.data.yesterday.filter((y) => (y.at || 0) < since);
+    C.saved.save();
+  }
+  if (w.cookies) await C.ses.clearStorageData().catch(() => {});
+  if (w.cache) { await C.ses.clearCache().catch(() => {}); await C.ses.clearCodeCaches({}).catch(() => {}); }
+  if (w.perms) { C.settings.data.perms = {}; C.settings.data.allowHosts = []; C.settings.save(); }
+  if (w.downloads) dlAct({ action: 'clear' });
+  C.refreshAccount();
+  C.refreshPages();
+  C.broadcast();
+}
+
+function setupMain() {
+  pages(session.defaultSession, false); // the frame and the overlay live there
+  C.ses = session.fromPartition(C.PARTITION);
+  setup(C.ses, false);
+  certificates();
+  loadList();
+  sweepHeld();
+}
+
+Object.assign(C, { verdict, guardFrame, upgrade, httpFallback, applySignin, watchSignin, signinRefused, answerPerm, dlAct, dropHeld, busyDownloads: busy, downloadDir, pickFolder, privateSession, forgetPrivate, priv0, clearData, trustOnce, solbyPages: pages, setupMain });

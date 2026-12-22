@@ -1,0 +1,42 @@
+'use strict';
+// The look of every screen.
+module.exports = async ({ C, S, base, step, ok, until, shell, over, page, sky, wait }) => {
+  const pop = (k, d) => { S.pop = null; C.openPop(k, S.anchors[{ menu: 'menu', mem: 'menu' }[k] || k] || S.anchors.menu, d); };
+  await step('01-today', async () => { await wait(1200); ok((await page('document.querySelectorAll(".tile").length')) >= 5, 'the new tab shows sites'); });
+  await step('02-menu', async () => { pop('menu'); ok(await until(() => over('!!document.querySelector(".kpop .mrow")')), 'the menu opens'); });
+  await step('03-sky', () => pop('sky'));
+  await step('04-acct', () => pop('acct'));
+  await step('05-suggest', async () => {
+    C.closePop();
+    C.focusOmni();
+    await wait(200);
+    await shell("(()=>{const q=document.getElementById('q');q.focus();q.value='steam';q.dispatchEvent(new Event('input'))})()");
+    ok(await until(() => S.pop && S.pop.kind === 'suggest'), 'suggestions open');
+  });
+  await step('06-guard', async () => { S.pop = null; C.go(C.activeTab(), 'https://steamcommunlty.com/tradeoffer/new'); ok(await until(() => C.activeTab().blocked), 'a fake Steam is stopped'); }, 1200);
+  await step('07-page', async () => { C.addTab({ url: base + '/' }); ok(await until(() => C.activeTab().title === 'Tallinn winter notes'), 'a page opens and gives its title'); }, 1000);
+  await step('08-site', () => pop('site'));
+  await step('09-quiet', () => pop('quiet'));
+  await step('10-star', async () => { S.pop = null; C.handleKey({ type: 'keyDown', key: 'в', code: 'KeyD', control: true }, 'page'); ok(await until(() => C.favs.items.length === 1 && S.pop && S.pop.kind === 'star'), 'Ctrl+D works on a Russian layout and saves a favourite'); });
+  await step('11-error', async () => { S.pop = null; C.addTab({ url: 'https://unreachable.solby.invalid/' }); ok(await until(() => C.activeTab().error), 'an unreachable site gives the error page'); }, 1200);
+  await step('12-settings', async () => { C.openPage('settings'); ok(await until(() => page('document.querySelectorAll(".card").length > 2')), 'settings open'); }, 900);
+  for (const id of ['newtab', 'spaces', 'tabs', 'play', 'search', 'privacy', 'downloads', 'import', 'keys', 'about']) await step('12-settings-' + id, () => C.openPage('settings', id), 500);
+  await step('13-history', async () => { C.openPage('history'); ok(await until(() => page('document.querySelectorAll(".item").length > 5')), 'history lists pages'); }, 900);
+  await step('14-favourites', async () => { C.openPage('favourites'); ok(await until(() => page('document.querySelectorAll(".item").length === 1')), 'favourites list the page'); }, 900);
+  await step('15-private', async () => { C.addTab({ url: C.HOME, private: true }); ok(await until(() => page('!document.getElementById("secret").hidden')), 'a private tab says what it is'); }, 900);
+  await step('16-side', async () => { C.select(S.tabs.find((t) => t.title === 'Tallinn winter notes').id); C.changeSetting('tabs', 'side'); C.changeSetting('favbar', 'always'); ok(await until(() => S.sheet.x > 150), 'tabs at the side: the page moves right', S.sheet); }, 1200);
+  await step('17-side-menu', () => pop('mem'), 1600);
+  await step('18-compact', () => { S.pop = null; C.changeSetting('tabs', 'top'); C.changeSetting('density', 'compact'); }, 900);
+  await step('19-split', async () => { C.changeSetting('density', 'cozy'); C.changeSetting('favbar', 'home'); C.split(); ok(await until(() => C.splitPair()), 'two pages side by side'); }, 1500);
+  await step('20-home-night', async () => { C.split(); C.addTab({ url: C.HOME }); sky('night'); }, 1600);
+  await step('21-home-dawn', () => sky('dawn'), 1600);
+  await step('22-home-dusk', () => sky('dusk'), 1600);
+  await step('23-panel', () => page('document.getElementById("tune").click()'), 700);
+  await step('24-match', async () => { sky('day'); await C.enterMatch('manual'); }, 1500);
+  await step('25-summary', () => C.exitMatch(), 1000);
+  S.summary = null;
+  await step('26-cinema', () => C.setSpace('cinema'), 1600);
+  await step('27-play', () => C.setSpace('play'), 1600);
+  C.setSpace('home');
+  C.broadcast();
+};

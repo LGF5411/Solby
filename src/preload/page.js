@@ -1,22 +1,16 @@
 'use strict';
 // Runs in every frame of every tab, in an isolated world.
 // 1) Volume 0–300 % with a limiter and "Clearer voice" for players the page lets us reach.
-// 2) A tiny API for Solby's own pages (solby://today, blocked, error).
+// 2) A tiny API for Solby's own pages (solby://today, settings, history…).
 // 3) On Google's sign-in page in Firefox mode: no Chromium-only client hints.
+// 4) Tells Solby what it must know to be polite: a video is playing, text was typed, something was clicked.
 const { contextBridge, ipcRenderer } = require('electron');
 
 if (location.protocol === 'solby:') {
   if (window === window.top) {
     contextBridge.exposeInMainWorld('solbyPage', {
-      today: () => ipcRenderer.invoke('page:today'),
-      info: () => ipcRenderer.invoke('page:info'),
-      focusOmni: (text) => ipcRenderer.send('page:focus', typeof text === 'string' ? text : ''),
-      go: (url, tab) => ipcRenderer.send('page:go', { url: String(url), tab: !!tab }),
-      hide: (origin) => ipcRenderer.send('page:hide', String(origin)),
-      yesterday: () => ipcRenderer.send('page:yesterday'),
-      openTab: (id) => ipcRenderer.send('page:open', id),
-      restore: (id) => ipcRenderer.send('page:restore', id),
-      retry: () => ipcRenderer.send('page:retry'),
+      ask: (what, data) => ipcRenderer.invoke('page:ask', { what: String(what), data }),
+      send: (what, data) => ipcRenderer.send('page:tell', { what: String(what), data }),
       onRefresh: (fn) => { if (typeof fn === 'function') ipcRenderer.on('solby:refresh', () => fn()); }
     });
   }
@@ -95,9 +89,45 @@ if (location.protocol === 'solby:') {
     if (needed()) each(route);
   };
 
+  // ---------- what is playing here ----------
+  let told = '';
+  let mediaTimer = null;
+  const report = () => {
+    mediaTimer = null;
+    let playing = false, video = false, has = false;
+    each((el) => {
+      const long = el.duration > 8 || el.duration === Infinity;
+      if (el.muted || !(el.currentTime > 0) || !long || el.readyState < 2) return;
+      has = true;
+      if (!el.paused) playing = true;
+      if (el.tagName === 'VIDEO' && el.videoWidth > 0) video = true;
+    });
+    const pip = !!document.pictureInPictureElement;
+    const m = { has: has || pip, playing, video: video || pip, pip };
+    const sig = JSON.stringify(m);
+    if (sig !== told) { told = sig; ipcRenderer.send('media:state', m); }
+  };
+  const soon = () => { if (!mediaTimer) mediaTimer = setTimeout(report, 250); };
+  ['playing', 'pause', 'ended', 'volumechange', 'emptied', 'loadeddata', 'enterpictureinpicture', 'leavepictureinpicture'].forEach((n) => document.addEventListener(n, soon, true));
+  ipcRenderer.on('solby:media', (_e, what) => {
+    const list = [...document.querySelectorAll('video, audio')].filter((el) => el.readyState > 0);
+    if (what === 'pause') list.forEach((el) => { if (!el.paused) el.pause(); });
+    else { const el = list.filter((x) => x.paused && x.currentTime > 0).sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0] || list[0]; if (el) el.play().catch(() => {}); }
+  });
+
+  // ---------- typed text and clicks ----------
+  let dirty = false;
+  document.addEventListener('input', (e) => { if (!dirty && e.isTrusted) { dirty = true; ipcRenderer.send('page:dirty'); } }, true);
+  if (window !== window.top) {
+    let last = 0;
+    const touch = (e) => { if (e.isTrusted && Date.now() - last > 1000) { last = Date.now(); ipcRenderer.send('page:touch'); } };
+    ['pointerdown', 'keydown'].forEach((n) => window.addEventListener(n, touch, true));
+  }
+
   document.addEventListener('play', (e) => {
     const el = e.target;
     if (!(el instanceof HTMLMediaElement)) return;
+    soon();
     if (ctx && ctx.state !== 'running') ctx.resume().catch(() => {});
     if (needed()) route(el);
   }, true);
