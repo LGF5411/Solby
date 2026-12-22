@@ -106,7 +106,8 @@
         w: 348, anchor: ST.anchors.menu, label: t('Menu'), sig: JSON.stringify([m.on, ST.quiet.on, web, ST.update, ST.split ? 1 : 0, ST.yesterday.length]),
         update(box) { const z = box.querySelector('.zoomv'); if (z) z.textContent = zoom + '%'; },
         html: '<div class="pad">' +
-          (ST.update.phase === 'ready' ? row('tool', 'i-restore', t('Solby {v} is ready', { v: ST.update.version }), { v: 'update', sub: t('Installs when you close Solby. Click to restart now.') }) + sep : '') +
+          (ST.update.phase === 'ready' ? row('tool', 'i-restore', t('Solby {v} is ready', { v: ST.update.version }), { v: 'update', sub: t('Installs when you close Solby. Click to restart now.') }) + sep
+            : ST.update.phase === 'stuck' ? row('tool', 'i-download', t('Solby {v} is out', { v: ST.update.version }), { v: 'update', sub: t('It did not install by itself. Click to download it.') }) + sep : '') +
           row('new', 'i-plus', t('New tab'), { key: 'Ctrl+T' }) + row('private', 'i-mask', t('New private tab'), { key: 'Ctrl+Shift+N' }) + sep +
           row('page', 'i-star', t('Favourites'), { v: 'favourites', key: 'Ctrl+Shift+O' }) + row('page', 'i-history', t('History'), { v: 'history', key: 'Ctrl+H' }) +
           row('open', 'i-download', t('Downloads'), { v: 'dl', key: 'Ctrl+J' }) + (ST.yesterday.length ? row('open', 'i-moon', t('Rested yesterday'), { v: 'y', after: '<span class="count">' + ST.yesterday.length + '</span>' }) : '') + sep +

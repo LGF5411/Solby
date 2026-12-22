@@ -271,7 +271,7 @@
     $('skybtn').hidden = !ST.look.sky && !ST.match.on;
     $('skyicon').setAttribute('href', '#i-' + (ST.match.on ? 'gamepad' : th.icon));
     $('skyname').textContent = ST.match.on ? t('Match') : t(th.name);
-    $('updot').hidden = ST.update.phase !== 'ready';
+    $('updot').hidden = ST.update.phase !== 'ready' && ST.update.phase !== 'stuck';
     $('ybtn').hidden = !ST.look.yesterday || !ST.yesterday.length;
     $('ycount').textContent = String(ST.yesterday.length);
     for (const [id, k] of [['ybtn', 'y'], ['site', 'site'], ['quiet', 'quiet'], ['dl', 'dl'], ['skybtn', 'sky'], ['acctbtn', 'acct'], ['menubtn', 'menu'], ['star', 'star'], ['media', 'media'], ['pops', 'popups']]) $(id).setAttribute('aria-expanded', ST.pop === k ? 'true' : 'false');

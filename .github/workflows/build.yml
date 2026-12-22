@@ -50,8 +50,14 @@ jobs:
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
 
-      # The packaged program has its own locks (fuses, asar integrity) that "npm start" does not: make sure it opens.
-      - name: Install and start it
+      # Five files into ./release. A wrong hash in latest.yml would break updates for everyone, so it is checked here.
+      - name: Collect the files of a release
+        run: node scripts/release-files.js
+
+      # The packaged program has its own locks (fuses, asar integrity) that "npm start" does not: make sure it opens,
+      # updates by itself and goes away cleanly.
+      - name: Install, start, update, uninstall
+        timeout-minutes: 12
         shell: pwsh
         run: ./scripts/try-installed.ps1
 
@@ -68,12 +74,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: Solby
-          path: |
-            dist/*.exe
-            dist/*.blockmap
-            dist/latest.yml
-            dist/nsis-web/*.exe
-            dist/nsis-web/*.7z
+          path: release/*
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
@@ -104,7 +105,10 @@ jobs:
         if: steps.old.outputs.state != 'false'
         run: |
           if [ "${{ steps.old.outputs.state }}" = "true" ]; then gh release delete "$TAG" --yes; fi
-          mapfile -t f < <(find files -type f)
-          test "${#f[@]}" -eq 5
-          gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "Solby ${TAG#v}" --notes "Solby-Setup.exe — лёгкий установщик, остальное докачает сам. Solby-Full-Setup — полный, для установки без интернета. Установленный Solby обновится сам." "${f[@]}"
+          mapfile -t files < <(find files -type f)
+          test "${#files[@]}" -eq 5
+          gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "Solby ${TAG#v}" --notes "Solby-Setup.exe — лёгкий установщик, остальное докачает сам. Solby-Full-Setup — полный, для установки без интернета. Установленный Solby обновится сам." "${files[@]}"
+          for f in "${files[@]}"; do echo "$(basename "$f") $(stat -c %s "$f")"; done | sort > want.txt
+          gh release view "$TAG" --json assets --jq '.assets[] | "\(.name) \(.size)"' | sort > have.txt
+          diff want.txt have.txt
           gh release edit "$TAG" --draft=false --latest

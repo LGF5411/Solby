@@ -43,9 +43,11 @@ module.exports = async ({ C, S, base, step, ok, until, shell, page, wait }) => {
 
   await step('r04-typed-text', async () => {
     const t = await open('/unload', 'Unload');
-    await click('#i', t);
+    // A click that comes before the page has drawn itself is lost, so make sure that the field has the caret.
+    for (let i = 0; i < 20 && !(await page('document.activeElement.id === "i"', t)); i++) { await click('#i', t); await wait(150); }
+    t.view.webContents.focus();
     t.view.webContents.sendInputEvent({ type: 'char', keyCode: 'a' });
-    ok(await until(() => t.dirty), 'text is typed');
+    ok(await until(() => t.dirty), 'text is typed', await page('[document.activeElement.id, document.getElementById("i").value, document.hasFocus()]', t));
     const { dialog } = require('electron');
     const real = dialog.showMessageBoxSync;
     let asked = 0;

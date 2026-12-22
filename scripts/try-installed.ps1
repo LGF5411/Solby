@@ -1,43 +1,93 @@
-# Installs the freshly built Solby silently, starts it, takes a picture, closes it and checks that it left cleanly.
+# Lives through the whole life of an installed Solby on a real Windows: a silent install into a chosen folder, a start,
+# an update that arrives by itself and installs when the browser closes, an uninstall. Pictures go to ./shots.
 $ErrorActionPreference = 'Stop'
-$setup = Get-ChildItem dist/Solby-Full-Setup-*.exe | Select-Object -First 1
-Write-Host ("Full installer: {0:N1} MB" -f ($setup.Length / 1MB))
-$web = Get-ChildItem dist/nsis-web/Solby-Setup.exe
-Write-Host ("Light installer: {0:N2} MB" -f ($web.Length / 1MB))
-$p = Start-Process $setup.FullName -ArgumentList '/S' -PassThru
-if (-not $p.WaitForExit(180000)) { throw 'The installer did not finish in three minutes' }
-if ($p.ExitCode -ne 0) { throw "The installer ended with code $($p.ExitCode)" }
-$key = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object { $_.DisplayName -like 'Solby*' } | Select-Object -First 1
-if (-not $key) { throw 'Windows does not list Solby among the installed programs' }
-$exe = Join-Path (Split-Path ($key.DisplayIcon -split ',')[0].Trim('"')) 'Solby.exe'
-Write-Host "Installed: $($key.DisplayName) at $exe"
-if (-not (Test-Path 'HKCU:\Software\Clients\StartMenuInternet\Solby\Capabilities')) { throw 'Solby is not registered as a browser' }
-$size = (Get-ChildItem (Split-Path $exe) -Recurse | Measure-Object Length -Sum).Sum / 1MB
-Write-Host ("On disk: {0:N0} MB" -f $size)
+function Need($ok, $what) { if (-not $ok) { throw "FAILED: $what" }; Write-Host "ok: $what" }
+function Until($seconds, [scriptblock]$test) { $end = (Get-Date).AddSeconds($seconds); while ((Get-Date) -lt $end) { if (& $test) { return $true }; Start-Sleep -Milliseconds 500 }; return $false }
+function Running { @(Get-Process Solby -ErrorAction SilentlyContinue).Count }
 
+$setup = Get-ChildItem release/Solby-Full-Setup-*.exe | Select-Object -First 1
+$dir = 'C:\Solby test'; $exe = "$dir\Solby.exe"
+$link = [Environment]::GetFolderPath('Desktop') + '\Solby.lnk'
+$browser = 'HKCU:\Software\Clients\StartMenuInternet\Solby\Capabilities'
+$runOnce = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce'
+$data = Join-Path $env:APPDATA 'Solby'
+$cache = Join-Path $env:LOCALAPPDATA 'solby-updater'
+
+# ---- install
+$p = Start-Process $setup.FullName -ArgumentList '/S', "/D=$dir" -PassThru
+Need ($p.WaitForExit(180000)) 'the installer finished'
+Need ($p.ExitCode -eq 0) 'without an error'
+Need (Test-Path $exe) 'installed into the chosen folder'
+Need (Test-Path $browser) 'registered as a browser'
+Need (Test-Path $link) 'a shortcut on the desktop'
+Need (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object { $_.DisplayName -like 'Solby*' }) 'listed among the installed programs'
+Write-Host ("On disk: {0:N0} MB" -f ((Get-ChildItem $dir -Recurse | Measure-Object Length -Sum).Sum / 1MB))
+$linkMade = (Get-Item $link).CreationTimeUtc.Ticks
+
+# ---- a newer version "is out": the installed copy is pointed at this computer instead of GitHub
+$server = Start-Process node -ArgumentList 'scripts/serve-update.js', '8765' -PassThru -NoNewWindow -RedirectStandardOutput server.log
+Set-Content "$dir\resources\app-update.yml" "provider: generic`nurl: http://127.0.0.1:8765`nupdaterCacheDirName: solby-updater"
+Set-Content "$dir\resources\old.txt" 'the old version was here'
+
+# ---- start
 $app = Start-Process $exe -PassThru
-$deadline = (Get-Date).AddSeconds(40)
-do { Start-Sleep 1; $app.Refresh() } while (-not $app.HasExited -and $app.MainWindowHandle -eq 0 -and (Get-Date) -lt $deadline)
-if ($app.HasExited) { throw "Solby closed by itself with code $($app.ExitCode)" }
-if ($app.MainWindowHandle -eq 0) { throw 'Solby shows no window' }
+Need (Until 40 { $app.Refresh(); $app.HasExited -or $app.MainWindowHandle -ne 0 }) 'started'
+Need (-not $app.HasExited) 'and stays open'
 Start-Sleep 12
-$app.Refresh()
-if ($app.HasExited) { throw "Solby closed by itself with code $($app.ExitCode)" }
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
 [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
 New-Item -ItemType Directory -Force shots | Out-Null
 $bmp.Save((Join-Path (Resolve-Path shots) 'installed.png'))
-$n = (Get-Process Solby -ErrorAction SilentlyContinue).Count
-$ram = (Get-Process Solby | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB
-Write-Host ("Window: '{0}', processes: {1}, memory: {2:N0} MB" -f $app.MainWindowTitle, $n, $ram)
+$app.Refresh()
+Need (-not $app.HasExited) "shows its window: '$($app.MainWindowTitle)'"
+Write-Host ("Processes: {0}, memory: {1:N0} MB" -f (Running), ((Get-Process Solby | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB))
 
-$app.CloseMainWindow() | Out-Null
-if (-not $app.WaitForExit(20000)) { throw 'Solby did not close' }
-Start-Sleep 3
-if (Get-Process Solby -ErrorAction SilentlyContinue) { throw 'Some Solby processes stayed after closing' }
-$data = Join-Path $env:APPDATA 'Solby'
-if (-not (Test-Path $data)) { $data = Join-Path $env:APPDATA 'solby' }
-foreach ($f in 'settings.json', 'session.json') { if (-not (Test-Path (Join-Path $data $f))) { throw "$f was not saved in $data" } }
-Write-Host 'Installed, started, closed: all good'
+try {
+  # ---- the update downloads by itself
+  Need (Until 150 { (Get-ItemProperty $runOnce -ErrorAction SilentlyContinue).SolbyUpdate }) 'the new version was downloaded in the background'
+  Need ((Get-ItemProperty $runOnce).SolbyUpdate -like '*--updated /S') 'and would install at the next sign-in if the computer were switched off now'
+  Need (Test-Path "$dir\resources\old.txt") 'nothing changes while Solby is open'
+
+  # ---- closing installs it
+  $stop = Join-Path ([IO.Path]::GetTempPath()) 'solby-watch-stop'
+  $watch = Start-Job { param($e, $s) $gone = [Diagnostics.Stopwatch]::new(); while (-not (Test-Path $s)) { if (Test-Path $e) { $gone.Stop() } else { $gone.Start() }; Start-Sleep -Milliseconds 10 }; $gone.ElapsedMilliseconds } -ArgumentList $exe, $stop
+  Start-Sleep 3
+  $clock = [Diagnostics.Stopwatch]::StartNew()
+  $app.CloseMainWindow() | Out-Null
+  Need ($app.WaitForExit(20000)) 'closed'
+  foreach ($f in 'settings.json', 'session.json') { Need (Test-Path (Join-Path $data $f)) "$f is saved" }
+  Need (Until 120 { -not (Test-Path "$dir\resources\old.txt") -and (Test-Path $exe) -and -not (Get-ItemProperty $runOnce -ErrorAction SilentlyContinue).SolbyUpdate }) 'the new version installed itself'
+  Write-Host ("It took {0:N0} s after closing" -f $clock.Elapsed.TotalSeconds)
+  Need (Until 60 { @(Get-Process | Where-Object { $_.Path -like "$cache*" }).Count -eq 0 }) 'the installer left'
+  New-Item $stop -ItemType File -Force | Out-Null
+  Write-Host "Solby.exe was missing for about $(Receive-Job $watch -Wait) ms"
+  Need ((Running) -eq 0) 'nothing started by itself'
+  Need (-not (Test-Path "$dir.next")) 'no leftovers'
+  Need (Test-Path $browser) 'still registered as a browser'
+  Need ((Get-Item $link).CreationTimeUtc.Ticks -eq $linkMade) 'the shortcut is the same, a pinned icon stays'
+  Need (Test-Path (Join-Path $data 'settings.json')) 'the settings stayed'
+
+  # ---- and it still works
+  $app = Start-Process $exe -PassThru
+  Need (Until 40 { $app.Refresh(); $app.HasExited -or $app.MainWindowHandle -ne 0 }) 'started after the update'
+  Start-Sleep 6
+  $app.Refresh()
+  Need (-not $app.HasExited) 'and stays open'
+  $app.CloseMainWindow() | Out-Null
+  Need ($app.WaitForExit(20000)) 'closed again'
+  Need (Until 10 { (Running) -eq 0 }) 'no process stayed behind'
+} catch {
+  Write-Host '--- updates.log'; Get-Content (Join-Path $data 'updates.log') -ErrorAction SilentlyContinue | Select-Object -Last 40
+  Write-Host '--- server'; Get-Content server.log -ErrorAction SilentlyContinue
+  throw
+} finally { Stop-Process -Id $server.Id -ErrorAction SilentlyContinue }
+
+# ---- uninstall
+Start-Process "$dir\Uninstall Solby.exe" -ArgumentList '/currentuser', '/S' -Wait
+Need (Until 60 { -not (Test-Path $exe) }) 'uninstalled'
+Need (Until 20 { -not (Test-Path $browser) }) 'the browser registration is gone'
+Need (Until 20 { -not (Test-Path $cache) }) 'the downloaded updates are gone'
+Need (Test-Path (Join-Path $data 'settings.json')) 'favourites and settings are kept for the next time'
+Write-Host 'Installed, started, updated by itself, uninstalled: all good'

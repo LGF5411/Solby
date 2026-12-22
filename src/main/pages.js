@@ -1,7 +1,7 @@
 'use strict';
 // What Solby's own pages (solby://today, settings, history, favourites, error, blocked) may ask for and do.
 // Every page has its own short list; nothing else gets through, and web pages can't reach this at all.
-const { ipcMain, dialog, shell, app } = require('electron');
+const { ipcMain, dialog, app } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const C = require('./ctx');
@@ -159,7 +159,7 @@ const TELL = {
   sitesBack: () => { C.settings.data.hiddenSites = []; C.settings.save(); C.refreshPages(); },
   defaultBrowser: () => C.defaultBrowser(),
   update: () => C.updater && C.updater.apply(),
-  site: () => shell.openExternal('https://github.com/LGF5411/Solby/releases')
+  site: () => C.addTab({ url: 'https://github.com/LGF5411/Solby/releases' })
 };
 
 const ALLOW = {

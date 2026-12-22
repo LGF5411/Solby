@@ -88,6 +88,11 @@ Var pid
 !macroend
 
 !macro customInstall
+  ; the update that Windows was asked to finish at the next sign-in (src/main/updater.js) is done now
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\RunOnce" "SolbyUpdate"
+  !ifdef APP_PACKAGE_STORE_FILE
+    RMDir /r "$LOCALAPPDATA\solby-updater"               ; ~100 MB copies that the updater cannot reuse
+  !endif
   WriteRegStr HKCU "Software\Clients\StartMenuInternet\Solby" "" "Solby"
   WriteRegStr HKCU "Software\Clients\StartMenuInternet\Solby\DefaultIcon" "" "$INSTDIR\Solby.exe,0"
   WriteRegStr HKCU "Software\Clients\StartMenuInternet\Solby\shell\open\command" "" '"$INSTDIR\Solby.exe"'
@@ -119,6 +124,8 @@ Var pid
     DeleteRegValue HKCU "Software\RegisteredApplications" "Solby"
     DeleteRegKey HKCU "Software\Classes\SolbyURL"
     DeleteRegKey HKCU "Software\Classes\SolbyHTML"
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\RunOnce" "SolbyUpdate"
+    RMDir /r "$LOCALAPPDATA\solby-updater"             ; downloaded updates
     System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
   ${endIf}
 !macroend
