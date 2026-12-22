@@ -35,7 +35,7 @@ select option{background:var(--palbg);color:var(--ink)}
 
 /* ---------- new tab: one window onto the sky, down to the sea ---------- */
 body.today{height:100vh;overflow:hidden auto;background:var(--pgbg);color:var(--ink)}
-.stage{position:relative;min-height:100vh;display:flex;flex-direction:column;align-items:center;padding:clamp(20px,8.6vh,104px) 24px 30px;overflow:hidden;isolation:isolate}
+.stage{position:relative;min-height:100vh;display:flex;flex-direction:column;align-items:center;padding:clamp(62px,9vh,104px) 24px 30px;overflow:hidden;isolation:isolate}
 .scene{position:absolute;inset:0;z-index:-1;overflow:hidden;background:var(--hero)}
 .scene canvas{position:absolute;inset:0;width:100%;height:78%;opacity:0}
 [data-phase=night] .scene canvas{opacity:1}
@@ -54,7 +54,7 @@ body.today{height:100vh;overflow:hidden auto;background:var(--pgbg);color:var(--
 
 .date{font-size:clamp(17px,2.3vh,21px);font-weight:600;letter-spacing:-.015em;color:var(--ink)}
 .date::first-letter{text-transform:uppercase}
-.clock{display:flex;align-items:center;font-size:clamp(84px,min(14vw,18.5vh),190px);font-weight:650;line-height:1.02;letter-spacing:-.05em;font-variant-numeric:tabular-nums}
+.clock{display:flex;align-items:center;font-size:clamp(84px,min(14vw,18.5vh),190px);font-weight:650;line-height:1.02;letter-spacing:-.045em}
 [data-clock=small] .clock{font-size:clamp(56px,8vh,76px)}
 .clock .cell{display:inline-grid}
 .clock .cell>span{grid-area:1/1;text-align:center}
@@ -171,8 +171,9 @@ body.oops{min-height:100vh;display:flex;align-items:center;justify-content:cente
 
 html{scrollbar-color:color-mix(in srgb,var(--pgink) 32%,transparent) transparent}
 .side,.main{scrollbar-color:color-mix(in srgb,var(--pgink) 26%,transparent) transparent}
+@media (max-height:560px){.stage{padding-top:46px}}
 @media (max-height:520px){#tune{position:static;margin-top:20px}}
 /* short windows (laptops): nothing needs scrolling */
-@media (max-height:700px){.tile:nth-child(n+6){display:none}.stage{padding-top:5vh}}
+@media (max-height:700px){.tile:nth-child(n+6){display:none}}
 [data-motion=calm] *{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
 @media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}

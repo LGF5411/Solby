@@ -9,7 +9,7 @@ if (-not $p.WaitForExit(180000)) { throw 'The installer did not finish in three 
 if ($p.ExitCode -ne 0) { throw "The installer ended with code $($p.ExitCode)" }
 $key = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object { $_.DisplayName -like 'Solby*' } | Select-Object -First 1
 if (-not $key) { throw 'Windows does not list Solby among the installed programs' }
-$exe = ($key.DisplayIcon -split ',')[0].Trim('"')
+$exe = Join-Path (Split-Path ($key.DisplayIcon -split ',')[0].Trim('"')) 'Solby.exe'
 Write-Host "Installed: $($key.DisplayName) at $exe"
 if (-not (Test-Path 'HKCU:\Software\Clients\StartMenuInternet\Solby\Capabilities')) { throw 'Solby is not registered as a browser' }
 $size = (Get-ChildItem (Split-Path $exe) -Recurse | Measure-Object Length -Sum).Sum / 1MB
