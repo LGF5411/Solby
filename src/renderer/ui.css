@@ -170,7 +170,7 @@ body.side #ybtn{margin:6px 0 0;height:32px}
 @media (max-width:900px){
   body.side{--sidew:58px}
   body.side #side{align-items:stretch}
-  body.side #spaces{flex-direction:column}
+  body.side #spaces{flex-direction:column}body.side .space{flex:none;height:30px}
   body.side .pin{flex:none;width:100%;max-width:none}
   body.side .tab .tm{padding:0;justify-content:center}body.side .tab .ttl,body.side .tab .x,body.side .tab .snd,body.side #newtab .nm{display:none}
   body.side #newtab{padding:0;justify-content:center}

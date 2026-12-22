@@ -103,7 +103,7 @@
       const web = !!(x && !x.internal);
       const m = ST.match;
       return {
-        w: 320, anchor: ST.anchors.menu, label: t('Menu'), sig: JSON.stringify([m.on, ST.quiet.on, web, ST.update, ST.split ? 1 : 0, ST.yesterday.length]),
+        w: 348, anchor: ST.anchors.menu, label: t('Menu'), sig: JSON.stringify([m.on, ST.quiet.on, web, ST.update, ST.split ? 1 : 0, ST.yesterday.length]),
         update(box) { const z = box.querySelector('.zoomv'); if (z) z.textContent = zoom + '%'; },
         html: '<div class="pad">' +
           (ST.update.phase === 'ready' ? row('tool', 'i-restore', t('Solby {v} is ready', { v: ST.update.version }), { v: 'update', sub: t('Installs when you close Solby. Click to restart now.') }) + sep : '') +
