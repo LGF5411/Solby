@@ -68,7 +68,7 @@ class Favourites {
     if (!x) return false;
     if (o.t !== undefined && cut(o.t, 300)) x.t = cut(o.t, 300);
     if (o.u !== undefined && x.u && okUrl(o.u) && o.u !== x.u) { x.u = o.u; delete x.f; this.known = null; }
-    if (o.p !== undefined) this.move(id, o.p);
+    if (o.p !== undefined && (o.p || 0) !== x.p) this.move(id, o.p);
     this.store.save();
     return true;
   }
@@ -93,7 +93,7 @@ class Favourites {
       grew = false;
       for (const x of this.items) if (gone.has(x.p) && !gone.has(x.id)) { gone.add(x.id); grew = true; }
     }
-    const back = this.items.filter((x) => gone.has(x.id));
+    const back = this.items.map((x, at) => ({ x, at })).filter((r) => gone.has(r.x.id));
     this.store.data.items = this.items.filter((x) => !gone.has(x.id));
     this.store.save();
     return back;
@@ -101,7 +101,8 @@ class Favourites {
 
   putBack(list) {
     const have = new Set(this.items.map((x) => x.id));
-    (list || []).forEach((x) => { if (!have.has(x.id)) this.items.push(x); });
+    (list || []).forEach((r) => { if (!have.has(r.x.id)) this.items.splice(Math.min(r.at, this.items.length), 0, r.x); });
+    this.known = null;
     this.store.save();
   }
 

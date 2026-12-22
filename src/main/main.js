@@ -70,7 +70,7 @@ function useTheme() {
 }
 
 Object.assign(C, {
-  useLang, today,
+  useLang, useTheme, today,
   boot: () => ({ phase: C.sky(C.now()).phase, look: C.lookNow(), lang: C.lang }),
   flushStores: () => { C.saveTabs(); [C.settings, C.saved, C.hist, C.favs.store].forEach((x) => x.save(true)); },
   openPage(page, section) {
@@ -249,7 +249,7 @@ C.handleKey = (i, from) => {
     if (k === 'home') return act(() => { const t = C.activeTab(); if (t) C.go(t, C.HOME); });
     if (/^Digit[1-4]$/.test(i.code || '')) return act(() => C.setSpace(SPACES[+i.code.slice(5) - 1]));
   }
-  if (k === 'f6') return act(() => C.focusOmni());
+  if (k === 'f6') return act(() => { if (from !== 'overlay' && S.overlayOn) { C.overlay.webContents.focus(); C.overlay.webContents.send('focus-card'); } else C.focusOmni(); });
   if (k === 'f5') return act(() => navAct(sh ? 'hard' : 'reload'));
   if (k === 'f3') return act(() => (S.find ? findText({ text: S.find.text, next: true, dir: sh ? -1 : 1 }) : openFind()));
   if (k === 'f11') return act(() => (S.fullscreen ? (C.exitPageFullscreen(), S.f11 = false, C.setFullscreen(false)) : C.toggleF11()));
@@ -424,7 +424,7 @@ function setupIpc() {
   on('omni:pick', (d) => { if (d && S.pop && S.pop.kind === 'suggest') C.omniPick(S.pop.data.items[d.i], d.how || ''); });
   on('omni:blur', () => setTimeout(() => { if (S.pop && S.pop.kind === 'suggest') { S.pop = null; C.broadcast(); } }, 180));
   on('omni:leave', () => { if (S.pop && S.pop.kind === 'suggest') S.pop = null; C.focusPage(); C.broadcast(); });
-  on('pop', (d) => d && C.openPop(String(d.kind), d.anchor, d.data));
+  on('pop', (d) => { if (!d) return; S.backToFrame = !!d.back; C.openPop(String(d.kind), d.anchor, d.data); });
   on('pop:close', () => C.closePop());
   on('overlay:size', (r) => { if (rectOk(r) && r.key === S.layerKey) { C.overlayAttach(r); if (r.focus) C.overlay.webContents.focus(); } });
   on('win', (a) => {

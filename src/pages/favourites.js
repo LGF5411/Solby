@@ -36,7 +36,7 @@
     if ((el = hit('[data-up]'))) { at = +el.dataset.up; room = 200; draw(); }
     else if (hit('#more')) { room += 400; draw(); }
     else if ((el = hit('[data-edit]'))) { edit = +el.dataset.edit; draw(); }
-    else if ((el = hit('[data-rm]'))) { send('favRemove', +el.dataset.rm); setTimeout(load, 60); }
+    else if ((el = hit('[data-rm]'))) { const row = [...$('list').querySelectorAll('[data-rm]')].indexOf(el); send('favRemove', +el.dataset.rm); setTimeout(async () => { await load(); const list = $('list').querySelectorAll('[data-rm]'); if (list.length) list[Math.min(row, list.length - 1)].focus(); }, 60); }
     else if (hit('#mk')) { send('favAdd', { t: t('New folder'), p: at }); setTimeout(async () => { const r = await ask('favs'); all = r || all; const mine = all.filter((x) => !x.u && x.p === at); edit = mine.length ? mine[mine.length - 1].id : 0; draw(); }, 60); }
     else if (hit('#bring')) send('open', { page: 'settings', section: 'import' });
     else if ((el = hit('.go'))) { const x = get(+el.closest('.item').dataset.id); if (!x) return; if (!x.u) { at = x.id; draw(); } else { const c = e.ctrlKey || e.metaKey; send('go', { url: x.u, tab: c || e.shiftKey, back: c }); } }
@@ -45,19 +45,21 @@
 
   // ---------- drag: above a row to reorder, onto a folder to put inside, onto the path to take out ----------
   const list = $('main');
-  const clear = () => list.querySelectorAll('.over,.into').forEach((x) => x.classList.remove('over', 'into'));
+  const clear = () => list.querySelectorAll('.over,.into,.under').forEach((x) => x.classList.remove('over', 'into', 'under'));
   const spot = (e) => {
     const up = e.target.closest('[data-up]');
     if (up) return { el: up, into: +up.dataset.up };
-    const row = e.target.closest('.item');
+    const all0 = [...$('list').querySelectorAll('.item')];
+    const row = e.target.closest('.item') || (e.target.closest('.main') && all0.length && e.clientY > all0[all0.length - 1].getBoundingClientRect().bottom ? all0[all0.length - 1] : null);
     if (!row || +row.dataset.id === drag) return null;
     const x = get(+row.dataset.id);
     const r = row.getBoundingClientRect();
+    if (row === all0[all0.length - 1] && e.clientY > r.top + r.height * (x && !x.u ? 0.75 : 0.5)) return { el: row, last: true };
     return x && !x.u && e.clientY > r.top + r.height * 0.28 ? { el: row, into: x.id } : { el: row, before: +row.dataset.id };
   };
   list.addEventListener('dragstart', (e) => { const r = e.target.closest('.item'); if (!r) return; drag = +r.dataset.id; e.dataTransfer.effectAllowed = 'move'; const x = get(drag); if (x && x.u) e.dataTransfer.setData('text/uri-list', x.u); });
-  list.addEventListener('dragover', (e) => { if (!drag) return; const s = spot(e); clear(); if (s) { e.preventDefault(); s.el.classList.add(s.before ? 'over' : 'into'); } });
-  list.addEventListener('drop', (e) => { if (!drag) return; e.preventDefault(); const s = spot(e); if (s) send('favMove', { id: drag, p: s.before ? (get(s.before) || { p: at }).p : s.into, before: s.before }); drag = 0; clear(); setTimeout(load, 60); });
+  list.addEventListener('dragover', (e) => { if (!drag) return; const s = spot(e); clear(); if (s) { e.preventDefault(); s.el.classList.add(s.last ? 'under' : s.before ? 'over' : 'into'); } });
+  list.addEventListener('drop', (e) => { if (!drag) return; e.preventDefault(); const s = spot(e); if (s) send('favMove', { id: drag, p: s.last ? at : s.before ? (get(s.before) || { p: at }).p : s.into, before: s.before }); drag = 0; clear(); setTimeout(load, 60); });
   list.addEventListener('dragend', () => { drag = 0; clear(); });
 
   async function follow() { const d = await ask('settings'); if (d) { Kit.follow(d); Kit.nav(''); } load(); }

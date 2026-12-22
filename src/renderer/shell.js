@@ -379,6 +379,10 @@
     drawAccount();
     drawFavs();
     drawSplit();
+    const l = ST.layer;
+    const item = l && l.kind === 'suggest' && l.data.moved ? l.data.items[l.data.hi] : null;
+    const say = item ? [item.title, item.sub, item.tag].filter(Boolean).join(', ') : '';
+    if ($('say').textContent !== say) $('say').textContent = say; // read aloud by screen readers
     document.body.classList.toggle('away', !ST.focused); // nobody is looking: nothing moves
     sendLayout();
   }
@@ -453,7 +457,12 @@
   $('tabs').addEventListener('wheel', (e) => { if (!document.body.classList.contains('side') && Math.abs(e.deltaY) > Math.abs(e.deltaX)) $('tabs').scrollLeft += e.deltaY; }, { passive: true });
 
   // ---------- buttons ----------
-  const pop = (id, kind, data) => $(id).addEventListener('click', () => solby.send('pop', { kind, anchor: rect($(id)), data }));
+  // back: after the card closes the keyboard returns here, not to the page.
+  let byKeys = false;
+  window.addEventListener('keydown', () => { byKeys = true; }, true);
+  window.addEventListener('pointerdown', () => { byKeys = false; }, true);
+  const card = (kind, anchor, data) => solby.send('pop', { kind, anchor, data, back: typing || byKeys });
+  const pop = (id, kind, data) => $(id).addEventListener('click', () => card(kind, rect($(id)), data));
   $('newtab').addEventListener('click', () => solby.send('tab:new'));
   $('newtab').addEventListener('auxclick', (e) => { if (e.button === 1) solby.send('tab:new'); });
   $('newtab').addEventListener('contextmenu', (e) => { e.preventDefault(); solby.send('private'); });
@@ -463,11 +472,11 @@
   $('back').addEventListener('click', () => solby.send('nav', 'back'));
   $('fwd').addEventListener('click', () => solby.send('nav', 'fwd'));
   $('reload').addEventListener('click', (e) => { const x = active(); solby.send('nav', x && x.loading ? 'stop' : e.shiftKey ? 'hard' : 'reload'); });
-  $('site').addEventListener('click', () => { const x = active(); if (!x || x.internal) q.focus(); else solby.send('pop', { kind: 'site', anchor: rect($('site')) }); });
+  $('site').addEventListener('click', () => { const x = active(); if (!x || x.internal) q.focus(); else card('site', rect($('site'))); });
   $('star').addEventListener('click', () => solby.send('star'));
   $('zoomchip').addEventListener('click', () => solby.send('zoom', 0));
   pop('ybtn', 'y'); pop('quiet', 'quiet'); pop('dl', 'dl'); pop('skybtn', 'sky'); pop('menubtn', 'menu'); pop('acctbtn', 'acct'); pop('pops', 'popups');
-  $('media').addEventListener('click', () => solby.send('pop', { kind: 'media', anchor: rect($('media')) }));
+  pop('media', 'media');
 
   $('favbar').addEventListener('click', (e) => {
     const more = e.target.closest('#favmore');
@@ -514,8 +523,12 @@
   q.addEventListener('dragover', (e) => e.preventDefault());
   q.addEventListener('drop', (e) => { const s = (e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text')).trim(); if (s) { e.preventDefault(); typing = false; solby.send('omni:enter', { text: s, how: '' }); } });
 
+  // A letter pressed before the bar got the focus (right after Ctrl+T) belongs there.
+  window.addEventListener('keydown', (e) => { if (document.activeElement === document.body && e.key.length === 1 && e.key !== ' ' && !e.ctrlKey && !e.altKey && !e.metaKey) { typing = true; q.focus(); q.setSelectionRange(q.value.length, q.value.length); } });
+
   // From the new tab: focus, or carry on typing what was started there.
-  solby.on('focus-omni', (text) => {
+  solby.on('focus-omni', ({ text, fresh }) => {
+    if (fresh && typing && document.activeElement === q) return; // already writing in the new tab
     if (text && typing && document.activeElement === q) { q.setRangeText(text, q.selectionStart, q.selectionEnd, 'end'); q.dispatchEvent(new Event('input')); return; }
     if (!text) typing = false;
     if (text) { typing = true; q.focus(); q.value = text; q.setSelectionRange(text.length, text.length); q.dispatchEvent(new Event('input')); } else if (document.activeElement === q) { const x = active(); q.value = x && x.url ? x.url : ''; q.select(); } else { clickIn = false; q.focus(); }

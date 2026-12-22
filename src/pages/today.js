@@ -115,12 +115,14 @@
   // ---------- customise, right on the page ----------
   function panel() {
     const d = data;
+    const had = $('panel').contains(document.activeElement) && document.activeElement.dataset.set ? document.activeElement.dataset.set.split(':') : null;
     const seg = (key, opts) => '<span class="seg">' + opts.map(([v, name]) => '<button data-set="' + key + ':' + v + '" aria-pressed="' + (d[key] === v) + '">' + esc(t(name)) + '</button>').join('') + '</span>';
     const row = (name, right) => '<div class="prow"><span>' + esc(t(name)) + '</span>' + right + '</div>';
     const sw = (key, name, on) => '<button class="prow" style="width:100%" role="switch" aria-checked="' + on + '" data-set="' + key + ':' + !on + '"><span>' + esc(t(name)) + '</span><span class="sw"></span></button>';
     $('panel').innerHTML = row('Clock', seg('clock', [['big', 'Large'], ['small', 'Small'], ['off', 'None']])) + row('Background', seg('scene', [['sky', 'Sky'], ['plain', 'Plain'], ['image', 'Picture']])) +
       (d.scene === 'image' ? row('Your picture', '<button class="btn" style="height:30px;padding:0 11px" id="pic">' + esc(t('Choose…')) + '</button>') : '') +
       sw('showDetails', 'City, sunrise and sunset', d.showDetails) + sw('showSites', 'Sites you use', !!d.showSites) + sw('showFavs', 'Favourites', !!d.showFavs) + '<button class="prow" style="width:100%" id="all"><span>' + esc(t('All settings')) + '</span>' + icon('i-chev', 15) + '</button>';
+    if (had) { const el = [...$('panel').querySelectorAll('[data-set]')].find((x) => { const [k, v] = x.dataset.set.split(':'); return k === had[0] && (x.getAttribute('role') === 'switch' || v === had[1]); }); if (el) el.focus(); }
   }
   function openPanel(on) { $('panel').hidden = !on; $('tune').setAttribute('aria-expanded', String(on)); if (on) panel(); }
 
@@ -178,7 +180,7 @@
   // Typing anywhere on the page goes to the address bar.
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') { openPanel(false); return; }
-    if (e.ctrlKey || e.metaKey || e.altKey || e.key.length !== 1 || (e.key === ' ' && e.target.closest('button'))) return;
+    if (e.ctrlKey || e.metaKey || e.altKey || e.key.length !== 1 || !$('panel').hidden || (e.key === ' ' && e.target.closest('button'))) return;
     e.preventDefault();
     send('focus', e.key);
   });

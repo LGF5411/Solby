@@ -95,20 +95,24 @@
   function draw(keepScroll) {
     const id = Object.prototype.hasOwnProperty.call(PAGES, location.hash.slice(1)) ? location.hash.slice(1) : 'look';
     const main = $('main');
+    // What was ticked or half typed survives a redraw.
+    const kept = keepScroll && id === cur ? [...main.querySelectorAll('[data-clear],#range,form input')].map((x) => [x.dataset.clear ? '[data-clear=' + x.dataset.clear + ']' : x.id ? '#' + x.id : 'form[data-form=' + x.form.dataset.form + '] input', x.type === 'checkbox' ? x.checked : x.value]) : [];
     const top = keepScroll && id === cur ? main.scrollTop : 0;
     const f = document.activeElement && document.activeElement.dataset ? Object.entries(document.activeElement.dataset).filter(([k]) => k !== 'v' || document.activeElement.getAttribute('role') !== 'switch') : [];
     cur = id;
     Kit.nav(id);
     main.innerHTML = '<section>' + PAGES[id]() + '</section>';
+    kept.forEach(([sel, v]) => { const x = main.querySelector(sel); if (x) { if (x.type === 'checkbox') x.checked = v; else x.value = v; } });
     main.scrollTop = top;
     if (f.length) { const el = [...main.querySelectorAll('button,select')].find((x) => f.every(([k, v]) => x.dataset[k] === v)); if (el) el.focus({ preventScroll: true }); }
   }
   async function load() {
     const d = await ask('settings');
     if (!d) return;
+    const same = S && JSON.stringify(S) === JSON.stringify(d);
     S = d;
     Kit.follow(d);
-    draw(true);
+    if (!same) draw(true);
   }
   const typed = (key, v) => (v === 'true' ? true : v === 'false' ? false : /^\d+$/.test(v) && typeof get(key) === 'number' ? +v : v);
   const put = async (key, v) => { await ask('set', { key, value: v }); load(); };
@@ -140,7 +144,7 @@
     const v = e.target.querySelector('input').value.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').split('/')[0];
     if (v && !get(key).includes(v)) put(key, get(key).concat(v));
   });
-  window.addEventListener('hashchange', () => S && draw());
+  window.addEventListener('hashchange', () => { if (!S) return; const byNav = $('nav').contains(document.activeElement); draw(); if (byNav) { const a = $('nav').querySelector('[aria-current]'); if (a) a.focus(); } });
   Kit.onRefresh(load);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
   load();

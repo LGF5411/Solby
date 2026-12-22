@@ -71,7 +71,7 @@ body.private #glow,body.private #stars{opacity:0}
 .fav{width:16px;height:16px;flex:none;border-radius:4px;transition:filter 1.2s ease}
 .fav.glyph{color:var(--sub)}
 .tab.fading .fav,.tab.asleep .fav{filter:grayscale(1) opacity(.5)}
-.tab.asleep .tm{opacity:.6}
+.tab.asleep .tm{opacity:.92}
 .tab .ttl{flex:1;min-width:0;overflow:hidden;white-space:nowrap;font-size:13px;-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 16px),transparent)}
 .tab.on .ttl{font-weight:500}
 .tab .x{position:absolute;right:6px;top:50%;width:20px;height:20px;margin-top:-10px;border-radius:6px;display:flex;align-items:center;justify-content:center;opacity:0;transition:opacity .15s ease,background-color .15s ease}
@@ -100,7 +100,7 @@ body.win .caps{width:138px}body.win .caps button{display:none}
 .ib{position:relative;flex:none;width:var(--ctl);height:var(--ctl);border-radius:10px;display:flex;align-items:center;justify-content:center}
 .ib:disabled{opacity:.32}
 .ib .badge{position:absolute;right:4px;top:4px;width:8px;height:8px;border-radius:50%;background:var(--acc);box-shadow:0 0 0 2px var(--palbg)}
-#omniwrap{position:relative;flex:1;min-width:0;margin:0 8px}
+#omniwrap{position:relative;flex:1;min-width:150px;margin:0 8px}
 #omni{position:relative;height:calc(var(--ctl) + 2px);display:flex;align-items:center;gap:4px;padding:0 5px;border-radius:19px;corner-shape:squircle;background:var(--glass);box-shadow:inset 0 0 0 1px var(--edge),0 10px 28px -20px var(--sh);transition:box-shadow .25s ease,background-color .25s ease}
 #omni:focus-within{background:var(--palbg);box-shadow:inset 0 0 0 1px var(--edge),0 0 0 3px var(--accglow),0 14px 36px -18px var(--sh)}
 #site{flex:none;height:26px;min-width:28px;padding:0 7px;border-radius:8px;display:flex;align-items:center;justify-content:center;gap:6px;color:var(--sub);font-size:var(--t-sub);font-weight:500}
@@ -142,7 +142,6 @@ body.full #strip,body.full #bar,body.full #side,body.full #favbar{display:none}
 body.full{grid-template:minmax(0,1fr)/minmax(0,1fr)!important;grid-template-areas:'sheet'!important}
 body.full #sheet{margin:0;border-radius:0}
 @media (max-width:1000px){.hideS{display:none!important}}
-@media (max-width:860px){.space:not(.on){display:none}}
 
 /* ---------- tabs at the side ---------- */
 #side{display:none}
@@ -167,6 +166,17 @@ body.side #newtab{width:100%;height:var(--tab);margin:4px 0 0;padding:0 11px;jus
 #newtab .nm{display:none}body.side #newtab .nm{display:inline}
 body.side #side .drag{flex:1;height:auto}
 body.side #ybtn{margin:6px 0 0;height:32px}
+/* a narrow window: the column keeps only icons, the address keeps its room */
+@media (max-width:900px){
+  body.side{--sidew:58px}
+  body.side #side{align-items:stretch}
+  body.side #spaces{flex-direction:column}
+  body.side .pin{flex:none;width:100%;max-width:none}
+  body.side .tab .tm{padding:0;justify-content:center}body.side .tab .ttl,body.side .tab .x,body.side .tab .snd,body.side #newtab .nm{display:none}
+  body.side #newtab{padding:0;justify-content:center}
+  body.side #ybtn{padding:0;justify-content:center}
+  body.side #skybtn,body.side #acctbtn{display:none}
+}
 
 /* ---------- overlay: everything Solby says hangs from the sky ---------- */
 body.overlay{background:transparent;overflow:hidden;user-select:none}

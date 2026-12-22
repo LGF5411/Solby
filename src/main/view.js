@@ -176,10 +176,12 @@ function computeLayer() {
   if (S.quitAsk) return { kind: 'quit', mode: 'float', key: 'quit' };
   const t = C.activeTab();
   const perm = t && S.perms.find((p) => p.tabId === t.id);
-  if (S.pop && (!S.fullscreen || S.pop.kind === 'find')) return S.pop;
+  const ask = S.downloads.find((d) => d.state === 'asking');
+  // The find bar can stay open for hours: a question or a warning goes first, and the bar returns after it.
+  const urgent = perm || (t && t.blocked) || ask;
+  if (S.pop && (!S.fullscreen || S.pop.kind === 'find') && !(S.pop.kind === 'find' && urgent)) return S.pop;
   if (perm) { const k = { screen: 'share', cert: 'cert', auth: 'login' }[perm.kind] || 'perm'; return { kind: k, mode: 'float', key: k + perm.id }; }
   if (t && t.blocked) return { kind: 'guard', mode: 'float', key: 'guard' + t.id + t.blocked.host };
-  const ask = S.downloads.find((d) => d.state === 'asking');
   if (ask) return { kind: 'dlask', mode: 'float', key: 'dlask' + ask.id, data: { id: ask.id } };
   if (S.toast) return { kind: 'toast', mode: 'float', key: 'toast' + S.toast.id };
   if (S.fullscreen) return null;
@@ -195,8 +197,13 @@ function syncLayer(layer) {
     return;
   }
   const key = layer.kind + ':' + (layer.key || '');
-  if (key === S.layerKey) return;
+  if (key === S.layerKey) {
+    const size = S.winSize.w + 'x' + S.winSize.h; // the window was maximised or snapped with a card open
+    if (layer.mode === 'modal' && size !== S.layerSize) { S.layerSize = size; overlayAttach({ x: 0, y: 0, w: S.winSize.w, h: S.winSize.h }); }
+    return;
+  }
   S.layerKey = key;
+  S.layerSize = S.winSize.w + 'x' + S.winSize.h;
   if (layer.mode === 'modal') {
     overlayAttach({ x: 0, y: 0, w: S.winSize.w, h: S.winSize.h });
     raiseOverlay();
@@ -214,7 +221,9 @@ function closePop() {
   const was = S.pop.kind;
   S.pop = null;
   if (was === 'find') C.stopFind();
-  if (was !== 'suggest') focusPage();
+  // Opened from a half-typed address or by the keyboard: back to the frame, exactly where the person was.
+  if (S.backToFrame && C.alive(C.win)) C.win.webContents.focus(); else if (was !== 'suggest') focusPage();
+  S.backToFrame = false;
   broadcast();
 }
 
@@ -235,13 +244,14 @@ function toast(text, icon, act) {
   setTimeout(() => { if (S.toast && S.toast.id === id) { S.toast = null; S.toastRun = null; broadcast(); } }, act ? 7000 : 2800);
 }
 
-function focusOmni(text) {
+// fresh: a new tab has just opened; letters typed since then stay.
+function focusOmni(text, fresh) {
   if (!C.alive(C.win)) return;
   if (S.fullscreen) { if (!S.f11) return; S.f11 = false; setFullscreen(false); }
   // Send the new state first, so the address bar shows the tab that is active now (empty for a new tab).
   if (bTimer) { clearTimeout(bTimer); bTimer = null; flush(); }
   C.win.webContents.focus();
-  C.win.webContents.send('focus-omni', text || '');
+  C.win.webContents.send('focus-omni', { text: text || '', fresh: !!fresh });
 }
 
 // ---------- state for the renderers ----------
@@ -263,6 +273,7 @@ function flush() {
   if (!C.alive(C.win)) return;
   const [w, h] = C.win.getContentSize();
   S.winSize = { w, h };
+  C.useTheme();
   const st = snapshot();
   st.layer = computeLayer();
   st.layerKey = st.layer ? st.layer.kind + ':' + (st.layer.key || '') : '';

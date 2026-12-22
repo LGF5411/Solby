@@ -65,7 +65,7 @@
       return {
         at: { left: Math.round(a.x), top: Math.round(a.y + a.h + 6), w: Math.round(a.w) }, stem: false, cls: 'flat', role: 'listbox', label: t('Suggestions'), still: true,
         sig: JSON.stringify([items.map((x) => x.url + x.title), a.w]),
-        update(box) { box.querySelectorAll('.sugg').forEach((el, i) => el.setAttribute('aria-selected', String(i === l.data.hi))); },
+        update(box) { box.querySelectorAll('.sugg').forEach((el, i) => { el.setAttribute('aria-selected', String(i === l.data.hi)); if (i === l.data.hi) el.scrollIntoView({ block: 'nearest' }); }); },
         html: '<div class="pad">' + items.map((x, i) => '<button class="sugg' + (x.kind === 'switch' ? ' tagged' : '') + '" role="option" tabindex="-1" data-i="' + i + '" aria-selected="' + (i === l.data.hi) + '">' +
           (x.favicon ? '<img class="fav16" src="' + esc(x.favicon) + '" alt="">' : icon(x.icon || 'i-globe', 16)) +
           '<span class="two"><span class="t1">' + esc(x.title) + '</span>' + (x.sub ? '<small>' + esc(x.sub) + '</small>' : '') + '</span>' + (x.tag ? '<span class="tag">' + esc(x.tag) + '</span>' : '') + '</button>').join('') + '</div>'
@@ -353,7 +353,7 @@
         : v.reason === 'lookalike' ? t('{fake} looks like {real}, but the letters differ. Copies like this are made to steal accounts and items.', o)
           : v.reason === 'domain' ? t('{host} uses the name {brand}, but {brand} lives at {real}.', o) : t('{host} borrows the name {brand}. The real {brand} lives at {real}.', o);
       return {
-        w: 610, anchor: ST.anchors.site, lead: true, label: title, role: 'alertdialog', sig: v.host,
+        w: 610, anchor: ST.anchors.site, lead: true, label: title, role: 'alertdialog', sig: v.host, takeFocus: true,
         html: '<div style="padding:22px 24px 20px"><h2 style="display:flex;align-items:center;gap:12px;margin:0;font-size:23px;line-height:1.2;font-weight:650;letter-spacing:-.022em">' + icon('i-alert', 24, 'color:var(--warn)') + esc(title) + '</h2>' +
           '<p style="margin:10px 0 0;font-size:14.5px;line-height:1.5;color:var(--sub);overflow-wrap:anywhere">' + esc(why) + '</p>' +
           (diff ? '<div style="display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 16px;align-items:baseline;margin-top:16px;padding:14px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)">' +
@@ -447,6 +447,25 @@
     return { left: Math.round(Math.max(12, cx - ww / 2)), top: Math.round((bar ? bar.y + bar.h : 96) + dy), w: ww };
   }
 
+  // A card that does not fit under its button moves up; from the side column it opens to the right of it.
+  function fitIn(box, p, spec, modal) {
+    const scroll = box.querySelector('.scroll');
+    scroll.style.maxHeight = ST.win.h - 24 + 'px';
+    const h = box.offsetHeight;
+    if (p.top + h <= ST.win.h - 12) return;
+    const room = ST.win.h - p.top - 12;
+    const a = spec.anchor;
+    const side = ST.look.tabs === 'side' && a && a.x + a.w < 300 && a.y > 120;
+    if (!spec.fitUp && !side && room > Math.min(h, 300)) { scroll.style.maxHeight = room + 'px'; return; } // enough to scroll in
+    p.top = Math.max(12, ST.win.h - 12 - h);
+    if (side) p.left = Math.round(a.x + a.w + 10);
+    root.dataset.top = p.top;
+    root.dataset.left = p.left;
+    if (modal) { box.style.top = p.top + 'px'; box.style.left = p.left + 'px'; }
+    const stem = box.querySelector('.kstem');
+    if (stem) stem.remove();
+  }
+
   // ---------- draw ----------
   function render() {
     if (!ST || !ST.tabs) return;
@@ -458,7 +477,7 @@
     const modal = l.mode === 'modal';
     document.body.classList.toggle('modal', modal);
     const stem = spec.stem !== false;
-    const sig = [ST.layerKey, ST.lang, ST.win.w, ST.win.h, spec.sig || ''].join('|');
+    const sig = [ST.layerKey, ST.lang, ST.win.w, ST.win.h, JSON.stringify(spec.anchor || spec.at || 0), spec.sig || ''].join('|');
     if (sig !== shownSig) {
       const same = shownKey === ST.layerKey; // the same card changed: no entrance again, the focus and the scroll stay
       const old = same && $('box');
@@ -478,7 +497,7 @@
       root.dataset.pad = top;
       sentRect = '';
       const box = $('box');
-      if (spec.fitUp) { const h = box.offsetHeight; if (p.top + h > ST.win.h - 10) box.style.top = Math.max(8, ST.win.h - 10 - h) + 'px'; box.querySelector('.scroll').style.maxHeight = ST.win.h - 20 + 'px'; }
+      if (spec.role !== 'listbox') fitIn(box, p, spec, modal);
       if (scroll) box.querySelector('.scroll').scrollTop = scroll;
       if (spec.mount) spec.mount(box);
       if (spec.update) spec.update(box);
@@ -559,11 +578,13 @@
   root.addEventListener('click', (e) => {
     if (e.target.id === 'backdrop') { solby.send('pop:close'); return; }
     const b = e.target.closest('[data-a]');
+    if (b && b.dataset.a === 'fav-open' && (e.ctrlKey || e.metaKey)) { solby.send('fav', { act: 'open', id: +b.dataset.v, how: 'tab' }); return; }
     if (b && !b.disabled) act(b.dataset.a, b.dataset.v);
   });
+  root.addEventListener('auxclick', (e) => { const b = e.target.closest('[data-a=fav-open]'); if (b && e.button === 1) solby.send('fav', { act: 'open', id: +b.dataset.v, how: 'tab' }); });
   root.addEventListener('contextmenu', (e) => { if (e.target.id === 'backdrop') { e.preventDefault(); solby.send('pop:close'); } });
-  root.addEventListener('mousedown', (e) => { if (e.target.closest('.sugg')) e.preventDefault(); });
-  root.addEventListener('mouseup', (e) => { const s = e.target.closest('.sugg'); if (s && e.button < 2) solby.send('omni:pick', { i: +s.dataset.i, how: e.button === 1 || e.ctrlKey ? 'tab' : '' }); });
+  // Picked on the press: a slow click would come after the address bar has lost the focus and closed the list.
+  root.addEventListener('mousedown', (e) => { const s = e.target.closest('.sugg'); if (s) e.preventDefault(); if (s && e.button < 2) solby.send('omni:pick', { i: +s.dataset.i, how: e.button === 1 || e.ctrlKey ? 'tab' : '' }); });
   // Arrows walk through a card's rows, like in any menu.
   root.addEventListener('keydown', (e) => {
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key) || e.target.closest('input:not([type=checkbox]),select')) return;
@@ -579,6 +600,7 @@
     if (el && el.tagName === 'IMG' && el.classList.contains('fav16')) { const s = document.createElement('span'); s.innerHTML = icon('i-globe', 16); el.replaceWith(s.firstChild); }
   }, true);
 
+  solby.on('focus-card', () => { const b = $('box'); if (b) b.focus(); });
   solby.on('state', (p) => {
     const lang = ST && ST.lang;
     if (!ST && !p.full) return;

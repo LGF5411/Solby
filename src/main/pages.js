@@ -117,7 +117,7 @@ const ASK = {
   info: (t) => (t ? { url: t.url, host: C.hostOf(t.url), blocked: t.blocked || null, error: t.error || null, strict: guard.known(C.hostOf(t.url)), phase: C.sky(C.now()).phase, look: look(), lang: C.lang } : null),
   settings: settingsData,
   set: (_t, d) => !!d && change(String(d.key), d.value),
-  history: (_t, d) => C.hist.page(String((d && d.q) || '').slice(0, 200), Math.max(0, +(d && d.from) || 0), 200),
+  history: (_t, d) => C.hist.page(String((d && d.q) || '').slice(0, 200), Math.max(0, +(d && d.from) || 0), Math.max(200, Math.min(5000, +(d && d.size) || 200))),
   favs: () => C.favs.items.map((x) => ({ id: x.id, p: x.p, t: x.t, u: x.u || '', f: x.f || null })),
   import: (_t, d) => { const b = browsers().find((x) => x.id === (d && d.id)); if (!b) return 0; try { return bring(fav.parseChromium(fs.readFileSync(b.file, 'utf8')), b.name); } catch (e) { return 0; } },
   importFile, exportFile, pickImage,
@@ -141,7 +141,16 @@ const TELL = {
   open: (_t, d) => C.openPage(String((d && d.page) || ''), String((d && d.section) || '')),
   historyRemove: (_t, urls) => { if (Array.isArray(urls)) { C.hist.remove(urls.filter((u) => typeof u === 'string')); C.refreshPages(); } },
   favAdd: (_t, d) => { if (d) { C.favs.add({ t: d.t, u: d.u || undefined, p: d.p }); touchFavs(); } },
-  favEdit: (_t, d) => { if (d) { C.favs.edit(d.id, { t: d.t, u: d.u, p: d.p }); touchFavs(); } },
+  favEdit: (_t, d) => {
+    if (!d) return;
+    let u = d.u;
+    if (typeof u === 'string' && u && !/^[a-z][a-z0-9+.-]*:/i.test(u)) u = 'https://' + u;
+    let good = u === undefined;
+    try { good = good || /^(https?|file):$/.test(new URL(u).protocol); } catch (e) { /* not an address */ }
+    if (!good) C.toast(C.t('This is not an address, the old one stays'), 'i-info');
+    C.favs.edit(d.id, { t: d.t, u: good ? u : undefined, p: d.p });
+    touchFavs();
+  },
   favMove: (_t, d) => { if (d) { C.favs.move(d.id, d.p || 0, d.before); touchFavs(); } },
   favRemove: (_t, id) => C.removeFav(id),
   permRemove: (_t, key) => { if (Object.prototype.hasOwnProperty.call(C.settings.data.perms, String(key))) { delete C.settings.data.perms[key]; C.settings.save(); C.refreshPages(); } },

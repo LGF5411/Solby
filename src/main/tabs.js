@@ -357,7 +357,7 @@ function select(id) {
   S.active = t.id;
   t.seen = C.now();
   if (!t.pinned) S.lastBy[t.space] = t.id;
-  if (t.url === C.HOME && !S.fullscreen) C.focusOmni(); // before the page exists, so not a letter typed right after Ctrl+T is lost
+  if (t.url === C.HOME && !S.fullscreen) C.focusOmni('', true); // before the page exists, so not a letter typed right after Ctrl+T is lost
   ensure(t);
   C.arriving(t);
   C.attach();
@@ -365,7 +365,7 @@ function select(id) {
   if (t.slept) wake(t);
   S.pop = null;
   if (S.find) C.stopFind();
-  if (t.url === C.HOME) C.focusOmni(); else C.focusPage();
+  if (t.url === C.HOME) C.focusOmni('', true); else C.focusPage();
   save();
   C.broadcast();
 }

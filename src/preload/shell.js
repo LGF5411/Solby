@@ -7,7 +7,7 @@ const SEND = new Set([
   'pop', 'pop:close', 'overlay:size', 'win', 'yesterday', 'set', 'page', 'private', 'quiet:support', 'vol:set', 'media', 'match', 'summary:close', 'dl', 'perm', 'popups',
   'site:reset', 'site:clear', 'guard', 'find', 'zoom', 'star', 'fav', 'mem', 'toast', 'tool', 'quit', 'acct'
 ]);
-const ON = new Set(['state', 'focus-omni', 'relayout', 'page-focus']);
+const ON = new Set(['state', 'focus-omni', 'relayout', 'page-focus', 'focus-card']);
 
 contextBridge.exposeInMainWorld('solby', {
   send(channel, data) { if (SEND.has(channel)) ipcRenderer.send(channel, data); },

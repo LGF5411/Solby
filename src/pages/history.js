@@ -28,19 +28,21 @@
     });
     $('list').innerHTML = items.length ? html + '</div>' + (items.length < total ? '<div style="text-align:center;margin-top:16px"><button class="btn" id="more">' + esc(t('Show older')) + '</button></div>' : '') : '<div class="empty">' + esc(q ? t('Nothing found for “{q}”.', { q }) : t('Pages you open will appear here. Private tabs are never listed.')) + '</div>';
   }
-  async function load(more) {
+  async function load(more, same) {
     const mine = ++seq;
-    const r = await ask('history', { q, from: more ? items.length : 0 });
+    const r = await ask('history', { q, from: more ? items.length : 0, size: same ? items.length : 0 });
     if (!r || mine !== seq) return;
     items = more ? items.concat(r.items) : r.items;
     total = r.total;
+    const top = $('main').scrollTop;
     draw();
+    if (more || same) $('main').scrollTop = top;
   }
   $('main').addEventListener('input', (e) => { if (e.target.id === 'q') { q = e.target.value.trim(); load(); } });
   $('main').addEventListener('click', (e) => {
     const go = e.target.closest('.go'), rm = e.target.closest('[data-rm]');
     if (go) { const c = e.ctrlKey || e.metaKey; send('go', { url: items[+go.dataset.i].u, tab: c || e.shiftKey, back: c }); }
-    else if (rm) { const [x] = items.splice(+rm.dataset.rm, 1); total--; send('historyRemove', [x.u]); draw(); }
+    else if (rm) { const [x] = items.splice(+rm.dataset.rm, 1); total--; send('historyRemove', [x.u]); draw(); const next = $('list').querySelector('[data-rm="' + Math.min(+rm.dataset.rm, items.length - 1) + '"]'); if (next) next.focus(); }
     else if (e.target.closest('#more')) load(true);
     else if (e.target.closest('#clear')) send('open', { page: 'settings', section: 'privacy' });
   });
@@ -48,6 +50,6 @@
   async function follow() { const d = await ask('settings'); if (d) { Kit.follow(d); Kit.nav(''); draw(); } }
   Kit.nav('');
   Kit.onRefresh(follow);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) load(false, true); });
   load().then(() => { const el = $('q'); if (el && document.hasFocus()) el.focus(); });
 })();
