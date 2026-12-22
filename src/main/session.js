@@ -1,7 +1,7 @@
 'use strict';
 // Everything between the pages and the network or the computer: addresses, https, sign-in names,
 // permissions, screen sharing, downloads, certificates and private tabs.
-const { app, webContents, session, shell, desktopCapturer, dialog } = require('electron');
+const { BrowserWindow, app, webContents, session, shell, desktopCapturer, dialog } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const C = require('./ctx');
@@ -577,6 +577,8 @@ function forgetPrivate() {
   Object.assign(S.priv, { allow: [], pops: [], support: [], perms: {}, cards: {} });
   S.downloads = S.downloads.filter((d) => !d.secret || d.item);
   if (!C.priv) return;
+  // A sign-in window opened by a private tab goes with it, or it would write into the cleaned place.
+  BrowserWindow.getAllWindows().forEach((w) => { if (w !== C.win && w.webContents.session === C.priv) w.destroy(); });
   C.priv.clearStorageData().catch(() => {});
   C.priv.clearCache().catch(() => {});
   C.priv.clearAuthCache().catch(() => {});

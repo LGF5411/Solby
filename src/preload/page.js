@@ -164,14 +164,14 @@ if (location.protocol === 'solby:') {
   // ---------- typed text and clicks ----------
   // Unfinished text keeps the tab awake; a sent message or an emptied field lets it go again.
   let dirty = false;
-  let field = null;
+  const fields = new Set();
   const weigh = () => {
-    const v = field && field.isConnected ? (typeof field.value === 'string' ? field.value : field.textContent) : '';
-    const now = !!String(v || '').trim();
+    for (const el of fields) if (!el.isConnected || !String((typeof el.value === 'string' ? el.value : el.textContent) || '').trim()) fields.delete(el);
+    const now = fields.size > 0;
     if (now !== dirty) { dirty = now; ipcRenderer.send('page:dirty', now); }
   };
-  document.addEventListener('input', (e) => { if (e.isTrusted) { const el = e.composedPath()[0]; if (!el || /^(checkbox|radio|range|color|search)$/.test(el.type || '')) return; field = el; weigh(); } }, true);
-  document.addEventListener('submit', () => setTimeout(() => { field = null; weigh(); }, 300), true);
+  document.addEventListener('input', (e) => { if (e.isTrusted) { const el = e.composedPath()[0]; if (!el || !el.closest || /^(checkbox|radio|range|color|search)$/.test(el.type || '') || el.closest('[role=search],[role=searchbox],[role=combobox]')) return; fields.add(el); weigh(); } }, true);
+  document.addEventListener('submit', (e) => { const form = e.target; setTimeout(() => { for (const el of fields) if (form.contains && form.contains(el)) fields.delete(el); weigh(); }, 300); }, true);
   ['keyup', 'click'].forEach((n) => document.addEventListener(n, () => { if (dirty) setTimeout(weigh, 400); }, true));
   // Solby sees mouse and keys in the page itself; it does not see fingers, nor anything inside frames.
   const inner = window !== window.top;

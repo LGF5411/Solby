@@ -623,7 +623,7 @@ function restoreAllYesterday() {
 // Something is going on in this tab, or it could not be brought back: leave it alone. Sound, calls, typed text,
 // Lobby's voice, a download, a page written by another page, the one next to the active one.
 function busyTab(t) {
-  if (t.audible || t.dirty || t.private || !/^(https?|file|solby):/i.test(t.url)) return true;
+  if (t.audible || t.dirty || t.private || !/^(https?|file|solby|view-source):/i.test(t.url)) return true;
   if (t.capture && C.now() - Math.max(t.seen, t.capture) < 2 * 3600000) return true; // a silent call; after two quiet hours it is over
   const pair = splitPair();
   if (pair && pair.includes(t)) return true;
@@ -710,6 +710,7 @@ async function freeze(t) {
   if (!wc) return;
   t.slept = true;
   await lifecycle(wc, 'frozen');
+  if (!t.slept) { await lifecycle(wc, 'active'); return; } // opened meanwhile
   // Tabs of one site can share a process: it steps back only when nobody in it is awake.
   try {
     const pid = wc.getOSProcessId();

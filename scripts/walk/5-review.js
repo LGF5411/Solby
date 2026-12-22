@@ -101,4 +101,36 @@ module.exports = async ({ C, S, base, step, ok, until, shell, page, wait }) => {
     await wait(600);
     ok(await until(() => shell('document.querySelectorAll(".tab").length > 0'), 8000), 'if the frame\'s process dies, the frame comes back');
   }, 0);
+
+  await step('r90-private-window', async () => {
+    const { BrowserWindow } = require('electron');
+    const t = await open('/', 'Tallinn winter notes', { private: true });
+    await page('document.body.insertAdjacentHTML("afterbegin","<button id=b style=height:60px>x</button>");document.getElementById("b").onclick=()=>window.open("/two","","width=420,height=320");1', t);
+    const n = BrowserWindow.getAllWindows().length;
+    for (let i = 0; i < 20 && BrowserWindow.getAllWindows().length === n; i++) { await click('#b', t); await wait(200); }
+    ok(BrowserWindow.getAllWindows().length > n, 'a private page opens a window');
+    S.tabs.filter((x) => x.private).forEach((x) => C.closeTab(x.id, true));
+    ok(await until(() => BrowserWindow.getAllWindows().length === n), 'which closes with the last private tab');
+  }, 0);
+
+  await step('r91-fields', async () => {
+    const t = await open('/', 'Tallinn winter notes');
+    await page('document.body.insertAdjacentHTML("afterbegin","<input id=q role=combobox><input id=one><input id=two>");1', t);
+    const put = async (id, text) => {
+      await page('document.getElementById("' + id + '").focus()', t);
+      t.view.webContents.focus();
+      if (text) t.view.webContents.sendInputEvent({ type: 'char', keyCode: text }); else { for (const type of ['keyDown', 'keyUp']) t.view.webContents.sendInputEvent({ type, keyCode: 'Backspace' }); }
+      await wait(250);
+    };
+    await put('q', 'a');
+    ok((await page('document.getElementById("q").value', t)) === 'a' && !t.dirty, 'words in a search box do not keep a tab awake');
+    await put('one', 'a');
+    await put('two', 'a');
+    ok(await until(() => t.dirty), 'words in a form do');
+    await put('two', '');
+    ok((await page('document.getElementById("two").value', t)) === '' && t.dirty, 'as long as one field still has them');
+    await put('one', '');
+    ok(await until(() => !t.dirty), 'and no longer');
+    C.closeTab(t.id, true);
+  }, 0);
 };
