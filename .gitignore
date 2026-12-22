@@ -2,6 +2,7 @@ node_modules/
 dist/
 smoke-shots/
 *.log
+release/
 .DS_Store
 Thumbs.db
 build/icon-preview.png
