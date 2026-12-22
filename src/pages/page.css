@@ -169,6 +169,9 @@ body.oops{min-height:100vh;display:flex;align-items:center;justify-content:cente
 .oops summary{width:max-content;padding:4px 0;font-weight:500}
 .oops details p{font-size:14px}
 
+html{scrollbar-color:color-mix(in srgb,var(--pgink) 32%,transparent) transparent}
+.side,.main{scrollbar-color:color-mix(in srgb,var(--pgink) 26%,transparent) transparent}
+@media (max-height:520px){#tune{position:static;margin-top:20px}}
 /* short windows (laptops): nothing needs scrolling */
 @media (max-height:700px){.tile:nth-child(n+6){display:none}.stage{padding-top:5vh}}
 [data-motion=calm] *{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}

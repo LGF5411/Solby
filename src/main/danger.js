@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const tldts = require('tldts');
+const { run } = require('./worker');
 
 // All three may be used by any app: CERT Polska ("by any user for any purpose"), URLhaus data (CC0), discord-phishing-links (MIT).
 const LISTS = [
@@ -41,7 +42,7 @@ function has(arr, v) {
 }
 
 class Danger {
-  // o: { dir, fetch, isOn(), never(host): true for sites that must never be flagged }
+  // o: { dir, isOn(), busy(): not now please, never(host): true for sites that must never be flagged, onReady() }
   constructor(o) {
     this.o = o;
     this.lists = {};
@@ -50,7 +51,7 @@ class Danger {
 
   file(id) { return path.join(this.o.dir, 'danger-' + id + '.bin'); }
 
-  install() {
+  load() {
     for (const l of LISTS) {
       try {
         const buf = fs.readFileSync(this.file(l.id));
@@ -58,28 +59,23 @@ class Danger {
         this.updatedAt = Math.max(this.updatedAt, fs.statSync(this.file(l.id)).mtimeMs);
       } catch (e) { /* first start */ }
     }
-    setTimeout(() => this.refresh(), 5000);
+  }
+
+  install() {
+    this.load();
+    setTimeout(() => this.refresh(), this.size() ? 90000 : 2000);
     setInterval(() => this.refresh(), 3600000);
   }
 
+  // Downloaded and sorted in another process; a list that failed keeps its old file.
   async refresh() {
-    if (!this.o.isOn() || Date.now() - this.updatedAt < FRESH) return;
-    let ok = 0;
-    for (const l of LISTS) {
-      try {
-        const r = await this.o.fetch(l.url, { cache: 'no-store', signal: AbortSignal.timeout(60000) });
-        if (!r.ok) throw new Error('HTTP ' + r.status);
-        const arr = build(await r.text());
-        // An empty or strangely huge answer is a broken server, not good news.
-        const had = this.lists[l.id] ? this.lists[l.id].length : 0;
-        if (arr.length < 50 || arr.length > 2000000 || arr.length < had / 4) throw new Error(arr.length + ' rows');
-        this.lists[l.id] = arr;
-        await fs.promises.writeFile(this.file(l.id) + '.tmp', Buffer.from(arr.buffer));
-        await fs.promises.rename(this.file(l.id) + '.tmp', this.file(l.id));
-        ok++;
-      } catch (e) { console.warn('[danger]', l.id, 'list not updated:', e.message); }
-    }
-    if (ok) this.updatedAt = Date.now();
+    if (this.working || !this.o.isOn() || Date.now() - this.updatedAt < FRESH || (this.size() && this.o.busy())) return;
+    this.working = true;
+    const ok = await run({ job: 'danger', lists: LISTS.map((l) => ({ id: l.id, url: l.url, file: this.file(l.id), had: this.lists[l.id] ? this.lists[l.id].length : 0 })) });
+    this.working = false;
+    if (!ok) return;
+    this.load();
+    if (this.o.onReady) this.o.onReady();
   }
 
   size() { return Object.values(this.lists).reduce((a, x) => a + x.length, 0); }

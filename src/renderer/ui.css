@@ -154,6 +154,7 @@ body.side #favbar{padding-left:8px}
 body.side #sheet{margin-left:8px}
 body.side #spaces{margin:0 0 8px;align-self:stretch}
 body.side .space{flex:1}
+body.side #pins,body.side #spaces,body.side #newtab,body.side #ybtn{flex:none}
 body.side #pins{height:auto;max-width:none;flex-wrap:wrap;gap:4px;margin-bottom:6px}
 body.side .pin{flex:1 0 40px;max-width:72px;background:var(--hover)}
 body.side .pin.on{background:var(--glass)}

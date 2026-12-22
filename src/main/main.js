@@ -3,7 +3,7 @@
 // on top for everything Solby itself says (it always hangs from the sky).
 //   ctx.js shared state · view.js window and overlay · tabs.js tabs and spaces · session.js network, permissions, downloads
 //   omni.js address bar · media.js sound and video · pages.js Solby's own pages · updater.js silent updates
-const { app, ipcMain, Menu, shell, protocol, net, clipboard, nativeTheme } = require('electron');
+const { app, ipcMain, Menu, shell, protocol, clipboard, nativeTheme } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -536,7 +536,7 @@ function start() {
   C.UA = signin.reduceUA(app.userAgentFallback);
   app.userAgentFallback = C.UA;
   const dir = app.getPath('userData');
-  C.danger = new Danger({ dir, fetch: (u, o) => net.fetch(u, o), isOn: () => C.settings.data.danger, never: (h) => guard.official(h) || h === C.LOBBY_HOST });
+  C.danger = new Danger({ dir, busy: () => S.match.on, onReady: () => C.refreshPages(), isOn: () => C.settings.data.danger, never: (h) => guard.official(h) || h === C.LOBBY_HOST });
   C.quiet = new Quiet({
     dir, busy: () => S.match.on, onReady: () => C.broadcast(),
     isOn: () => C.settings.data.quietOn,

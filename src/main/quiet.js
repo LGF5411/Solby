@@ -4,8 +4,9 @@
 // the person supports. The engine is only asked "would you block this?".
 const fs = require('fs');
 const path = require('path');
-const { ipcMain, utilityProcess } = require('electron');
+const { ipcMain } = require('electron');
 const { ElectronBlocker, FiltersEngine, fromElectronDetails } = require('@ghostery/adblocker-electron');
+const { run } = require('./worker');
 
 const COSMETIC = '@ghostery/adblocker/inject-cosmetic-filters';
 const OBSERVE = '@ghostery/adblocker/is-mutation-observer-enabled';
@@ -91,19 +92,14 @@ class Quiet {
     }, 3000);
   }
 
-  // The lists are downloaded and parsed by engine-worker.js; here only the finished engine is read in.
-  refresh() {
+  // The lists are downloaded and parsed in another process; here only the finished engine is read in.
+  async refresh() {
     if (this.working) return;
     this.working = true;
-    const w = utilityProcess.fork(path.join(__dirname, 'engine-worker.js'), [], { serviceName: 'Solby filter lists' });
-    let ok = false;
-    w.on('message', (m) => { ok = !!(m && m.ok); if (!ok) console.warn('[quiet] filter lists not updated:', m && m.error); });
-    w.once('exit', () => {
-      this.working = false;
-      if (ok) this.loadCached().then(() => this.o.onReady && this.o.onReady());
-      else setTimeout(() => this.refresh(), this.blocker ? 3600000 : 300000);
-    });
-    w.postMessage({ file: this.file, adsFile: this.adsFile });
+    const ok = await run({ job: 'quiet', file: this.file, adsFile: this.adsFile });
+    this.working = false;
+    if (ok) { await this.loadCached(); if (this.o.onReady) this.o.onReady(); }
+    else setTimeout(() => this.refresh(), this.blocker ? 3600000 : 300000);
   }
 
   // Ads vs trackers: a request the ads-only lists also block is an ad, the rest are trackers.
