@@ -61,6 +61,14 @@ module.exports = async ({ C, S, app, step, ok, until, page, shell, wait }) => {
     ok(await until(() => t().error || t().title.startsWith('plain')), 'the page answers');
   }, 0);
 
+  await step('n04-was-safe', async () => {
+    C.omniEnter('both.solby-test.com', '');
+    ok(await until(() => t().error && /both\./.test(t().error.url)), 'a site that was safe before does not quietly open without protection', [t().title, t().url, t().error]);
+    ok(await until(() => page('!document.getElementById("more").hidden')), 'the person may still do it');
+    await page('document.getElementById("go").click()').catch(() => {});
+    ok(await until(() => t().title === 'plain both.solby-test.com'), 'and then it opens', [t().title, t().url, t().error]);
+  }, 0);
+
   await step('n05-signin', async () => {
     S.httpOk.add('accounts.solby-test.com');
     S.httpOk.add('work.solby-test.com');
@@ -81,7 +89,9 @@ module.exports = async ({ C, S, app, step, ok, until, page, shell, wait }) => {
     ok(await until(() => S.perms.some((p) => p.kind === 'auth')), 'a device that wants a password gets a card');
     const p = S.perms.find((x) => x.kind === 'auth');
     ok(p.auth.host === 'nas.solby-test.com' && p.auth.open, 'with its name and a word about the open line', p.auth);
-    C.answerPerm({ id: p.id, allow: true, name: 'me', pass: 'secret' });
+    C.answerPerm({ id: p.id, allow: true, name: 'me', pass: 'wrong' });
+    ok(await until(() => S.perms.some((x) => x.kind === 'auth' && x.id !== p.id && x.auth.again)), 'a wrong password is asked for again, and the card says so');
+    C.answerPerm({ id: S.perms.find((x) => x.kind === 'auth').id, allow: true, name: 'me', pass: 'secret' });
     ok(await until(() => t().title === 'plain nas.solby-test.com'), 'and opens with the right one', t().title);
   }, 0);
 

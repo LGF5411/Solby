@@ -102,6 +102,13 @@ class History extends JsonFile {
     if (row && title && row.t !== title) { row.t = title; this.save(); }
   }
 
+  // Has this site ever opened over https?
+  secure(host) {
+    const a = 'https://' + host;
+    for (const u of this.by.keys()) if (u.startsWith(a) && (u.length === a.length || u[a.length] === '/')) return true;
+    return false;
+  }
+
   known(host, before) {
     for (const x of this.by.values()) { if ((x.l || 0) < before || x.k > 1) { try { if (new URL(x.u).hostname === host) return true; } catch (e) { /* skip */ } } }
     return false;

@@ -114,7 +114,7 @@ function change(key, value) {
 
 const ASK = {
   today: todayData,
-  info: (t) => (t ? { url: t.url, host: C.hostOf(t.url), blocked: t.blocked || null, error: t.error || null, strict: guard.known(C.hostOf(t.url)), phase: C.sky(C.now()).phase, look: look(), lang: C.lang } : null),
+  info: (t) => (t ? { url: t.url, host: C.hostOf(t.url), blocked: t.blocked || null, error: t.error || null, plain: !!(t.error && t.plain && t.plain.url === t.error.url), strict: guard.known(C.hostOf(t.url)), phase: C.sky(C.now()).phase, look: look(), lang: C.lang } : null),
   settings: settingsData,
   set: (_t, d) => !!d && change(String(d.key), d.value),
   history: (_t, d) => C.hist.page(String((d && d.q) || '').slice(0, 200), Math.max(0, +(d && d.from) || 0), Math.max(200, Math.min(5000, +(d && d.size) || 200))),

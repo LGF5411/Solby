@@ -336,7 +336,7 @@
       return {
         w: 360, anchor: ST.anchors.site, lead: true, label: t('Sign in'), role: 'dialog', sig: 'l' + p.id, takeFocus: true,
         mount(box) { box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); act('login', '1'); } }); setTimeout(() => $('lname').focus(), 60); },
-        html: '<div class="pad">' + head(icon('i-key', 17), a.host) + '<p class="lead">' + esc(a.proxy ? t('The proxy of your network asks for a name and password.') : t('This device or site asks for a name and password.')) + (a.realm ? ' «' + esc(a.realm) + '»' : '') + '</p>' + (a.open ? note('i-lock-open', t('Not encrypted. Others in this network can read the password.'), 'warn') : '') +
+        html: '<div class="pad">' + head(icon('i-key', 17), a.host) + '<p class="lead">' + esc(a.proxy ? t('The proxy of your network asks for a name and password.') : t('This device or site asks for a name and password.')) + (a.realm ? ' «' + esc(a.realm) + '»' : '') + '</p>' + (a.again ? note('i-alert', t('That name or password did not fit. Try again.'), 'warn') : '') + (a.open ? note('i-lock-open', t('Not encrypted. Others in this network can read the password.'), 'warn') : '') +
           '<label class="fld">' + esc(t('Name')) + '<input class="txt" id="lname" autocomplete="off" spellcheck="false"></label><label class="fld">' + esc(t('Password')) + '<input class="txt" id="lpass" type="password" autocomplete="off"></label>' +
           '<div class="acts">' + btn('login', '1', t('Sign in'), 'pbtn') + btn('perm', '0', t('Cancel')) + '</div></div>'
       };

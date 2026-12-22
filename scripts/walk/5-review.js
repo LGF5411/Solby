@@ -113,6 +113,24 @@ module.exports = async ({ C, S, base, step, ok, until, shell, page, wait }) => {
     ok(await until(() => BrowserWindow.getAllWindows().length === n), 'which closes with the last private tab');
   }, 0);
 
+  await step('r92-frames', async () => {
+    const t = await open('/', 'Tallinn winter notes');
+    await page('new Promise((r)=>{const f=document.createElement("iframe");f.id="f";f.src="/unload";f.style.cssText="width:400px;height:200px;display:block";f.onload=()=>r(1);document.body.prepend(f)})', t);
+    const f = t.view.webContents.mainFrame.frames[0];
+    ok(f && /unload/.test(f.url), 'a page holds a frame');
+    for (let i = 0; i < 20 && !(await f.executeJavaScript('document.activeElement.id === "i"')); i++) {
+      const p = await page('(()=>{const r=document.getElementById("f").getBoundingClientRect();return {x:Math.round(r.left+20),y:Math.round(r.top+20)}})()', t);
+      for (const type of ['mouseDown', 'mouseUp']) t.view.webContents.sendInputEvent({ type, x: p.x, y: p.y, button: 'left', clickCount: 1 });
+      await wait(150);
+    }
+    await f.executeJavaScript('window.asked = navigator.mediaDevices ? navigator.mediaDevices.getUserMedia({video:{mandatory:{chromeMediaSource:"desktop"}}}).then(()=>"filmed",(e)=>e.name) : "none"');
+    t.view.webContents.focus();
+    for (const type of ['keyDown', 'char', 'keyUp']) t.view.webContents.sendInputEvent({ type, keyCode: 'a' });
+    ok(await until(() => t.dirty), 'text typed in it is noticed', await f.executeJavaScript('[document.activeElement.id, document.getElementById("i").value]'));
+    ok((await f.executeJavaScript('window.asked')) !== 'filmed' && !S.perms.length, 'it cannot film the screen the old way');
+    C.closeTab(t.id, true);
+  }, 0);
+
   await step('r91-fields', async () => {
     const t = await open('/', 'Tallinn winter notes');
     await page('document.body.insertAdjacentHTML("afterbegin","<input id=q role=combobox><input id=one><input id=two>");1', t);

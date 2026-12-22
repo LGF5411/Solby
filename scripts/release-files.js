@@ -26,6 +26,18 @@ const mb = (f) => fs.statSync(f).size / 1e6;
 if (mb(path.join(dist, full)) > 130) fail(full + ' grew over 130 MB');
 if (web && mb(path.join(dist, 'nsis-web', 'Solby-Setup.exe')) > 1.5) fail('the small installer is not small');
 
+// The line in package.json proves nothing: read the locks from the program that was really built.
+async function locks() {
+  const { getCurrentFuseWire, FuseV1Options: F } = require('@electron/fuses');
+  const { FuseState } = require('@electron/fuses/dist/constants');
+  const want = require('../package.json').build.electronFuses;
+  const names = { runAsNode: F.RunAsNode, enableCookieEncryption: F.EnableCookieEncryption, enableNodeOptionsEnvironmentVariable: F.EnableNodeOptionsEnvironmentVariable, enableNodeCliInspectArguments: F.EnableNodeCliInspectArguments, enableEmbeddedAsarIntegrityValidation: F.EnableEmbeddedAsarIntegrityValidation, onlyLoadAppFromAsar: F.OnlyLoadAppFromAsar, grantFileProtocolExtraPrivileges: F.GrantFileProtocolExtraPrivileges };
+  const wire = await getCurrentFuseWire(path.join(dist, 'win-unpacked', 'Solby.exe'));
+  for (const [k, on] of Object.entries(want)) if (wire[names[k]] !== (on ? FuseState.ENABLE : FuseState.DISABLE)) fail('the built Solby.exe has ' + k + ' set wrong');
+  console.log('✓ ' + Object.keys(want).length + ' locks of Solby.exe are as they should be');
+}
+locks().catch((e) => fail('the locks of Solby.exe can\'t be read: ' + e.message));
+
 fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(out);
 for (const [name, dir] of Object.entries(files)) { fs.copyFileSync(path.join(dir, name), path.join(out, name)); console.log('✓ ' + name.padEnd(42) + mb(path.join(out, name)).toFixed(2) + ' MB'); }

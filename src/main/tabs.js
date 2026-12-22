@@ -94,7 +94,7 @@ const paper = (t) => (C.isInternal(t.url) && C.sky(C.now()).phase === 'night' ? 
 // given: a page that another page opened (window.open, target=_blank); it keeps its opener and its posted form.
 function newView(t, given) {
   const ses = t.private ? C.privateSession() : C.ses;
-  const view = given ? new WebContentsView({ webContents: given.webContents, webPreferences: given.webPreferences }) : new WebContentsView({ webPreferences: { session: ses, focusOnNavigation: false, sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: true, plugins: true, safeDialogs: true, safeDialogsMessage: C.t('Stop this page from showing messages') } });
+  const view = given ? new WebContentsView({ webContents: given.webContents, webPreferences: given.webPreferences }) : new WebContentsView({ webPreferences: { session: ses, focusOnNavigation: false, sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: true, spellcheck: true, plugins: true, safeDialogs: true, safeDialogsMessage: C.t('Stop this page from showing messages') } });
   view.setBackgroundColor(paper(t));
   t.view = view;
   t.wcId = view.webContents.id;
@@ -217,7 +217,7 @@ function wire(t, wc) {
   // A web page may not walk into Solby's own pages or into files on this computer.
   const fence = (e, url) => { if (/^(solby|file):/i.test(url) && !/^(solby|file):/i.test(wc.getURL())) e.preventDefault(); };
   wc.on('will-navigate', (e) => fence(e, e.url));
-  wc.on('will-redirect', (e) => { if (e.isMainFrame) fence(e, e.url); });
+  wc.on('will-redirect', (e) => { if (e.isMainFrame && /^(solby|file):/i.test(e.url)) e.preventDefault(); }); // only sites redirect, whatever is on the screen now
   wc.on('focus', () => { if (C.alive(C.win)) C.win.webContents.send('page-focus'); if (S.split && t.id !== S.active && C.splitPair() && C.splitPair().includes(t)) activate(t); });
   wc.on('did-start-loading', () => { t.loading = true; C.broadcast(); });
   wc.on('did-stop-loading', () => { t.loading = false; t.want = null; nav(t); C.broadcast(); });
@@ -783,7 +783,7 @@ function popupOptions() {
     minWidth: 320, minHeight: 240, maxWidth: 0, maxHeight: 0, movable: true, resizable: true, frame: true, show: true, alwaysOnTop: false, kiosk: false, fullscreen: false, simpleFullscreen: false, transparent: false, opacity: 1,
     skipTaskbar: false, closable: true, minimizable: true, focusable: true, modal: false, titleBarStyle: 'default', type: undefined, hasShadow: true,
     autoHideMenuBar: true, backgroundColor: '#FFFFFF', title: 'Solby', icon: undefined,
-    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, safeDialogs: true, safeDialogsMessage: C.t('Stop this page from showing messages') }
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: true, safeDialogs: true, safeDialogsMessage: C.t('Stop this page from showing messages') }
   };
 }
 

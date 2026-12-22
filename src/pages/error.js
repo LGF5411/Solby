@@ -37,6 +37,11 @@
     $('more').hidden = false;
     $('risk').textContent = t('A home router or your own server often looks like this. On a shop, bank or mail it means danger: anything you type can be read. Solby will remember your choice until you close it.');
   }
+  if (d.plain) {
+    $('more').hidden = false;
+    $('more').querySelector('summary').textContent = t('Open without protection');
+    $('risk').textContent = t('This site used to open over a protected connection, and now that does not work. It can be opened without protection: then others in this network can read and change the page.');
+  }
   $('code').textContent = crashed ? '' : d.error.desc && /^ERR_/.test(d.error.desc) ? d.error.desc + ' (' + code + ')' : code;
   document.title = $('title').textContent;
   // The network is back: no need to press anything.

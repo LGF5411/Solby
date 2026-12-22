@@ -75,6 +75,8 @@ function httpFallback(t, wc, code, url) {
   const refused = [-100, -101, -102, -107, -109, -113, -118, -7, -324, -310, -120].includes(code);
   if (!(refused && (auto || typed)) && !(auto && code <= -200 && code > -300)) return false;
   const next = auto ? t.upgrade.from : url.replace(/^https:/i, 'http:');
+  // It has answered over https before, so someone may be in the way: the person decides on the error page.
+  if (!S.httpOk.has(host) && C.hist.secure(host)) { t.upgrade = null; t.plain = { url, next, host }; return false; }
   t.upgrade = null;
   t.failedHttps = url;
   t.typed = null;
@@ -294,17 +296,15 @@ function askShare(t, origin, cb) {
         const pick = { source, sound: !!more.sound, at: C.now() };
         t.capture = C.now();
         t.sharePick = pick;
-        // An old way of asking skips the choice and films the whole screen. page.js refuses it; should a page still get
-        // through, the choice stays unused: stop it.
-        setTimeout(() => {
-          if (t.sharePick !== pick) return;
-          t.sharePick = null;
-          const wc = C.wcOf(t);
-          if (!wc || source.id.startsWith('screen:')) return;
-          wc.reload();
-          C.toast(C.t('{host} filmed the whole screen instead of the window you chose. Solby closed the page', { host: C.hostOf(origin) }), 'i-alert');
-        }, 700);
-        return cb(true);
+        cb(true);
+        // The usual way takes the choice at once, inside cb. An old way of asking skips it and films the whole screen:
+        // page.js refuses it; should a page still get through, the choice stays unused and the page is stopped.
+        if (t.sharePick !== pick) return undefined;
+        t.sharePick = null;
+        const wc = C.wcOf(t);
+        if (wc) wc.reload();
+        C.toast(C.t('{host} filmed the whole screen instead of the window you chose. Solby closed the page', { host: C.hostOf(origin) }), 'i-alert');
+        return undefined;
       }
     });
     C.broadcast();
@@ -376,14 +376,15 @@ function logins() {
     if (!t || (!info.isProxy && C.siteOf('https://' + info.host) !== C.siteOf(t.want || t.url) && info.host !== C.hostOf(t.want || t.url))) { cb(); return; }
     S.perms.push({
       id: ++seq, tabId: t.id, origin: 'https://' + host, kind: 'auth', once: true, keep: true,
-      auth: { host, proxy: !!info.isProxy, realm: String(info.realm || '').slice(0, 120), open: !info.isProxy && !/^https:/i.test(t.want || t.url) },
-      cb: (ok, more) => { if (ok && more) cb(String(more.name || ''), String(more.pass || '')); else cb(); }
+      auth: { host, proxy: !!info.isProxy, realm: String(info.realm || '').slice(0, 120), again: t.signedAs === host, open: !info.isProxy && !/^https:/i.test(t.want || t.url) },
+      cb: (ok, more) => { t.signedAs = ok ? host : ''; if (ok && more) cb(String(more.name || ''), String(more.pass || '')); else cb(); }
     });
     C.broadcast();
   });
 }
 
 function trustOnce(t) {
+  if (t && t.error && t.plain && t.plain.url === t.error.url) { S.httpOk.add(t.plain.host); C.go(t, t.plain.next); t.plain = null; return; }
   const url = t && t.error && t.error.url;
   if (!url || !(t.error.code <= -200 && t.error.code > -300) || guard.known(C.hostOf(url))) return;
   const host = new URL(url).host;
@@ -426,12 +427,14 @@ function needsAsk(risky, item, url, ref) {
   const level = C.settings.data.guard;
   if (risky.disguised || risky.script) return true;
   if (level === 'strict') return true;
-  const from = C.hostOf(ref), at = C.hostOf(url.replace(/^blob:/i, ''));
+  const from = C.hostOf(ref), at = C.hostOf(url.replace(/^blob:/i, '')) || from;
   if (!/^(https|blob):/i.test(url) || !item.hasUserGesture()) return true;
   if (level === 'calm') return false;
   if (guard.shared(from) || guard.shared(at)) return true;
-  // Both the page and the place the file really comes from must be known: seen on an earlier day, or a publisher.
-  return [from, at].filter(Boolean).some((h) => !guard.official(h) && !C.hist.known(h, C.now() - 86400000));
+  // Known: seen on an earlier day, or a publisher. The place the file really comes from counts, not only the page;
+  // a publisher may keep its files anywhere, and a site may keep them on its own other address.
+  const fine = (h) => !!h && (guard.official(h) || C.hist.known(h, C.now() - 86400000));
+  return !(fine(at) || (fine(from) && (guard.official(from) || C.siteOf('https://' + from) === C.siteOf('https://' + at))));
 }
 
 function download(item, wc, secret) {
