@@ -60,7 +60,13 @@
       const to = now > set ? rise + 86400000 : rise;
       const v = Math.max(0, Math.min(1, (now - from) / (to - from)));
       x = 10 + 80 * v;
-      y = 6 + 15 * Math.abs(0.5 - v) * 2; // the moon keeps to the upper sky, clear of the clock
+      y = 6 + 15 * Math.abs(0.5 - v) * 2;
+      // A pale moon behind pale words would eat a letter: over the date and the clock it passes above them.
+      const st = $('stage'), words = ['date', 'clock', 'meta'].map((id) => $(id)).filter((el) => el.offsetHeight);
+      if (words.length) {
+        const half = Math.max(...words.map((el) => el.offsetWidth)) / 2 + 36;
+        if (Math.abs(x / 100 - 0.5) * st.offsetWidth < half) y = Math.min(y, 100 * Math.max(16, words[0].offsetTop - 22) / st.offsetHeight);
+      }
     }
     ['sun', 'glow'].forEach((id) => { const el = $(id); el.classList.toggle('moon', moon); el.style.left = x.toFixed(2) + '%'; el.style.top = y.toFixed(2) + '%'; });
     const low = 1 - Math.min(1, (SEA - y) / SEA); // the lower the light, the longer and brighter its path
@@ -75,7 +81,11 @@
   function stars() {
     const c = $('stars');
     const w = c.clientWidth, h = c.clientHeight, r = devicePixelRatio || 1;
-    if (!w || (c.width === Math.round(w * r) && c.height === Math.round(h * r))) return;
+    // No star behind the words: next to a letter it reads as a dot.
+    const words = ['date', 'clock', 'meta'].map((id) => $(id)).filter((el) => el.offsetHeight).map((el) => [el.offsetLeft - 10, el.offsetTop - 2, el.offsetLeft + el.offsetWidth + 10, el.offsetTop + el.offsetHeight + 2]);
+    const key = [w, h, r, words.map((b) => Math.round(b[0] / 24) + ':' + b[1])].join('|');
+    if (!w || c.dataset.key === key) return;
+    c.dataset.key = key;
     c.width = Math.round(w * r); c.height = Math.round(h * r);
     const g = c.getContext('2d');
     g.scale(r, r);
@@ -83,7 +93,7 @@
     const rnd = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
     for (let i = 0; i < 420; i++) {
       const x = rnd() * 2560, y = rnd() * rnd() * 1100, m = rnd();
-      if (x > w || y > h) continue;
+      if (x > w || y > h || words.some((b) => x > b[0] && x < b[2] && y > b[1] && y < b[3])) continue;
       g.globalAlpha = (0.2 + 0.75 * m * m) * (1 - 0.6 * y / h);
       g.fillStyle = m > 0.8 ? '#FFF1D6' : '#FFFFFF';
       g.beginPath();

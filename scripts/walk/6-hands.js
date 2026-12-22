@@ -1,5 +1,15 @@
 'use strict';
 // The interface under real hands: slow clicks, narrow windows, tabs at the side, cards that must stay in view.
+// Night after night, in windows of any size, the moon must not cover the words.
+const MOON = `(()=>{const real=Date.now,bad=[],start=real();let seen=0;
+for(let h=0;h<24;h+=0.5){Date.now=()=>start+h*3600000;dispatchEvent(new Event('resize'));
+const s=document.getElementById('sun');if(!s.classList.contains('moon'))continue;seen++;
+const st=document.getElementById('stage'),x=parseFloat(s.style.left)/100*st.offsetWidth,y=parseFloat(s.style.top)/100*st.offsetHeight;
+for(const id of ['date','clock','meta']){const e=document.getElementById(id);if(!e.offsetHeight)continue;
+if(x+12>e.offsetLeft&&x-12<e.offsetLeft+e.offsetWidth&&y+12>e.offsetTop&&y-12<e.offsetTop+e.offsetHeight)bad.push([h,id,Math.round(x),Math.round(y)])}
+if(y<12)bad.push([h,'top',Math.round(y)])}
+Date.now=real;dispatchEvent(new Event('resize'));return seen<8?['only '+seen+' moons']:bad})()`;
+
 module.exports = async ({ C, S, base, step, ok, until, shell, over, page, wait }) => {
   const open = async (p, title) => { const t = C.addTab({ url: base + p }); await until(() => !t.loading && t.title === title); return t; };
   const box = () => over('(()=>{const b=document.getElementById("box");if(!b)return null;const r=b.getBoundingClientRect();return {top:r.top,bottom:r.bottom,left:r.left,right:r.right}})()');
@@ -104,5 +114,21 @@ module.exports = async ({ C, S, base, step, ok, until, shell, over, page, wait }
     await wait(500);
     ok(await page('document.querySelector("[data-clear=cookies]").checked'), 'a tick in the settings survives a refresh');
     C.changeSetting('danger', true);
+  }, 0);
+
+  await step('h90-moon', async () => {
+    C.changeSetting('skyPick', 'auto');
+    const b = C.win.getBounds();
+    const t = C.addTab({ url: C.HOME });
+    await until(() => !t.loading);
+    const bad = [];
+    for (const [w, h] of [[1024, 720], [700, 560], [1340, 840]]) {
+      C.win.setBounds({ x: 0, y: 0, width: w, height: h });
+      await wait(500);
+      const r = await page(MOON, t);
+      if (r.length) bad.push([w, h, r]);
+    }
+    ok(!bad.length, 'the moon never covers the date or the clock', bad);
+    C.win.setBounds(b);
   }, 0);
 };
