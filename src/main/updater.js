@@ -1,11 +1,35 @@
 'use strict';
-// Updates arrive by themselves: Solby looks for a new version, downloads it in the background and installs it
-// when the browser is closed. Nothing is asked and nothing pops up; the menu shows a quiet line when one is ready.
-const { app } = require('electron');
+// Updates arrive by themselves: Solby looks for a new version, downloads it in the background (usually only the
+// changed pieces) and installs it when the browser closes. No window, no question, nothing starts by itself after that.
+// If the computer is switched off with Solby still open, Windows runs the same silent install at the next sign-in.
+// The menu shows one quiet line when a version is ready.
+const fs = require('fs');
+const path = require('path');
+const { execFile } = require('child_process');
+const { app, powerMonitor } = require('electron');
 const C = require('./ctx');
 const { S } = C;
 
-const EVERY = 3 * 3600000;
+const FIRST = 25000; // the first look, once the window and the tabs have settled
+const EVERY = 4 * 3600000;
+const RETRY = 20 * 60000; // no network, or a match is on
+const TRIES = 3; // the same version failed to install this many times: stop trying
+const RUN_ONCE = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\RunOnce';
+
+const log = (kind) => (m) => {
+  try {
+    const f = path.join(app.getPath('userData'), 'updates.log');
+    if (fs.existsSync(f) && fs.statSync(f).size > 200000) fs.renameSync(f, f + '.old');
+    fs.appendFileSync(f, new Date().toISOString() + ' ' + kind + ' ' + String(m).slice(0, 600) + '\n');
+  } catch (e) { /* a log must never break anything */ }
+};
+
+function newer(v) {
+  const n = (s) => String(s).split('-')[0].split('.').map(Number);
+  const a = n(v), b = n(app.getVersion());
+  for (let i = 0; i < 3; i++) if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) > (b[i] || 0);
+  return false;
+}
 
 class Updater {
   constructor() { this.auto = null; this.timer = null; }
@@ -13,31 +37,66 @@ class Updater {
   start() {
     // Only an installed copy can update itself (not "npm start", not other systems).
     if (!app.isPackaged || process.platform !== 'win32') return;
-    let auto;
-    try { ({ autoUpdater: auto } = require('electron-updater')); } catch (e) { console.warn('[update]', e.message); return; }
-    this.auto = auto;
-    auto.logger = null;
-    auto.autoDownload = true;
-    auto.autoInstallOnAppQuit = true; // silent (/S), nothing starts afterwards
-    auto.autoRunAppAfterInstall = true; // only for "Restart now" from the menu
-    auto.allowDowngrade = false;
-    auto.allowPrerelease = false;
-    auto.disableWebInstaller = false;
-    const put = (phase, version) => { S.update = { phase, version: version || S.update.version }; C.broadcast(); };
-    auto.on('update-available', (i) => put('downloading', i.version));
-    auto.on('update-not-available', () => put('idle', ''));
-    auto.on('update-downloaded', (i) => put('ready', i.version));
-    auto.on('error', (e) => { console.warn('[update]', e && e.message); if (S.update.phase !== 'ready') put('idle', ''); });
-    setTimeout(() => this.check(), 20000);
-    this.timer = setInterval(() => this.check(), EVERY);
+    const mem = this.memory();
+    if (mem.v && !newer(mem.v)) this.remember({ v: '', tries: 0 }); // it is installed now
+    this.plan(FIRST);
+    powerMonitor.on('resume', () => this.plan(60000));
+    app.on('will-quit', () => {
+      if (S.update.phase !== 'ready') return;
+      const m = this.memory();
+      this.remember({ v: S.update.version, tries: m.v === S.update.version ? m.tries + 1 : 1 });
+    });
   }
 
-  check() {
-    if (!this.auto || S.match.on || S.update.phase !== 'idle') return; // a match gets the whole connection
-    this.auto.checkForUpdates().catch(() => {});
+  memory() { const m = C.settings.data.update; return m && typeof m === 'object' ? { v: String(m.v || ''), tries: +m.tries || 0 } : { v: '', tries: 0 }; }
+  remember(m) { C.settings.data.update = m; C.settings.save(true); }
+  put(phase, version) { S.update = { phase, version: version || '' }; C.broadcast(); C.refreshPages(); }
+  plan(ms) { clearTimeout(this.timer); this.timer = setTimeout(() => this.look(), ms); }
+
+  updater() {
+    if (this.auto) return this.auto;
+    const { autoUpdater: up } = require('electron-updater'); // loaded late on purpose: it costs start-up time
+    up.logger = { info: log('info'), warn: log('warn'), error: log('error'), debug: null };
+    up.autoDownload = true;
+    up.autoInstallOnAppQuit = true; // silent, and Solby does not start afterwards
+    up.allowPrerelease = false;
+    up.allowDowngrade = false;
+    up.disableWebInstaller = true; // updates always use the full package, however Solby was installed
+    up.on('update-available', (i) => {
+      const m = this.memory();
+      const stuck = m.v === i.version && m.tries >= TRIES;
+      up.autoDownload = up.autoInstallOnAppQuit = !stuck;
+      if (stuck) log('warn')('version ' + i.version + ' did not install ' + m.tries + ' times');
+      else if (!(S.update.phase === 'ready' && S.update.version === i.version)) this.put('downloading', i.version);
+    });
+    up.on('update-not-available', () => {
+      this.put('idle');
+      const cache = path.join(process.env.LOCALAPPDATA || path.join(app.getPath('home'), 'AppData', 'Local'), 'solby-updater', 'pending');
+      fs.rm(cache, { recursive: true, force: true }, () => {}); // the installer that did its job, about 100 MB
+    });
+    up.on('update-downloaded', (e) => {
+      this.put('ready', e.version);
+      execFile('reg.exe', ['add', RUN_ONCE, '/v', 'SolbyUpdate', '/t', 'REG_SZ', '/d', '"' + e.downloadedFile + '" --updated /S', '/f'], { windowsHide: true }, (err) => { if (err) log('warn')('RunOnce: ' + err.message); });
+    });
+    up.on('error', (e) => log('warn')((e && e.message) || e)); // never shown to the person
+    this.auto = up;
+    return up;
   }
 
-  // From the menu: close, install without questions, open again with the same tabs.
+  async look() {
+    if (S.match.on) { this.plan(RETRY); return; } // a match gets the whole connection
+    let next = EVERY + Math.random() * 600000;
+    try {
+      const r = await this.updater().checkForUpdates();
+      if (r && r.downloadPromise) await r.downloadPromise;
+    } catch (e) {
+      next = RETRY;
+      if (S.update.phase === 'downloading') this.put('idle');
+    }
+    this.plan(next);
+  }
+
+  // From the menu: close, install, open again with the same tabs.
   apply() {
     if (!this.auto || S.update.phase !== 'ready') return;
     S.quitting = true;

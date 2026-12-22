@@ -14,7 +14,10 @@ module.exports = ({ C, app }) => {
   const log = [];
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const until = async (fn, ms = 6000) => { for (const end = Date.now() + ms; Date.now() < end;) { try { if (await fn()) return true; } catch (e) { /* not yet */ } await wait(60); } return false; };
-  const shot = (name) => new Promise((res) => { if (!dir) return res(); return require('child_process').execFile('import', ['-window', 'root', path.join(dir, name + '.png')], () => res()); });
+  const shot = (name) => new Promise((res) => { if (!dir) return res(); if (process.platform !== 'win32') return require('child_process').execFile('import', ['-window', 'root', path.join(dir, name + '.png')], () => res());
+    // Windows: .NET takes the picture, so the system's own caption buttons are in it too.
+    const ps = "Add-Type -AssemblyName System.Windows.Forms,System.Drawing;$b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds;$m=New-Object System.Drawing.Bitmap $b.Width,$b.Height;[System.Drawing.Graphics]::FromImage($m).CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size);$m.Save('" + path.join(dir, name + '.png') + "')";
+    return require('child_process').execFile('powershell.exe', ['-NoProfile', '-Command', ps], () => res()); });
   const shell = (js) => C.win.webContents.executeJavaScript(js, true);
   const over = (js) => C.overlay.webContents.executeJavaScript(js, true);
   const page = (js, t) => (t || C.activeTab()).view.webContents.executeJavaScript(js, true);

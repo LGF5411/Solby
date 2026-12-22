@@ -1,7 +1,7 @@
 {
   "name": "solby",
   "productName": "Solby",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "description": "Solby — a calm browser that follows the sun. A sibling of Lobby.",
   "main": "src/main/main.js",
   "author": "Andrii",
@@ -11,7 +11,7 @@
     "start": "electron .",
     "check": "node scripts/check.js",
     "smoke": "node scripts/smoke.js",
-    "dist": "electron-builder --win nsis --publish never"
+    "dist": "electron-builder --win --x64 --publish never"
   },
   "dependencies": {
     "@ghostery/adblocker-electron": "^2.20.3",
@@ -32,14 +32,35 @@
       "output": "dist",
       "buildResources": "build"
     },
+    "electronLanguages": [
+      "en-US",
+      "ru",
+      "uk",
+      "et"
+    ],
     "files": [
       "src/**/*",
       "build/icon.png",
       "package.json",
-      "!**/*.map"
+      "!**/*.{map,ts,cts,mts,tsbuildinfo,md,lib}",
+      "!**/dist/*.min.js",
+      "!node_modules/tldts*/{bin,src,dist/es6,dist/types}/**",
+      "!node_modules/@ghostery/*/dist/esm/**",
+      "!node_modules/@remusao/*/dist/esm/**",
+      "!node_modules/koffi/{doc,lib,vendor,cnoke.cjs}",
+      "!node_modules/koffi/src/koffi/src/**/*.{hh,inc,S,asm,def}",
+      "!node_modules/@koromix/koffi-{linux,darwin,freebsd,openbsd,android}*/**"
     ],
     "asarUnpack": [
       "**/*.node"
+    ],
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "LGF5411",
+        "repo": "Solby",
+        "releaseType": "draft"
+      }
     ],
     "win": {
       "target": [
@@ -48,24 +69,62 @@
           "arch": [
             "x64"
           ]
+        },
+        {
+          "target": "nsis-web",
+          "arch": [
+            "x64"
+          ]
         }
       ],
       "icon": "build/icon.ico",
-      "artifactName": "Solby-Setup-${version}.${ext}",
       "executableName": "Solby"
     },
     "nsis": {
       "oneClick": false,
       "perMachine": false,
+      "allowElevation": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "Solby",
+      "artifactName": "Solby-Full-Setup-${version}.${ext}",
       "installerIcon": "build/icon.ico",
       "uninstallerIcon": "build/icon.ico",
       "include": "build/installer.nsh",
-      "deleteAppDataOnUninstall": false
+      "deleteAppDataOnUninstall": false,
+      "packElevateHelper": false,
+      "installerLanguages": [
+        "en_US",
+        "ru_RU",
+        "uk_UA"
+      ]
     },
-    "publish": null
+    "nsisWeb": {
+      "artifactName": "Solby-Setup.${ext}",
+      "oneClick": true,
+      "allowToChangeInstallationDirectory": false,
+      "runAfterFinish": true,
+      "differentialPackage": false,
+      "publish": {
+        "provider": "github",
+        "owner": "LGF5411",
+        "repo": "Solby",
+        "channel": "web"
+      }
+    },
+    "electronFuses": {
+      "runAsNode": false,
+      "enableCookieEncryption": true,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true,
+      "grantFileProtocolExtraPrivileges": false
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/LGF5411/Solby.git"
   }
 }
