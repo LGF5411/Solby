@@ -84,10 +84,22 @@ Object.assign(C, {
   // Windows doesn't let apps make themselves the default: open the page in Settings where the person picks Solby.
   defaultBrowser() { shell.openExternal('ms-settings:defaultapps?registeredAppUser=Solby').catch(() => shell.openExternal('ms-settings:defaultapps').catch(() => {})); },
   askBeforeQuit() {
-    if (S.quitting || !C.busyDownloads().length) return false;
-    S.quitAsk = true;
-    C.broadcast();
+    if (S.quitting) return false;
+    if (C.busyDownloads().length && !S.quitSure) { S.quitAsk = true; C.broadcast(); return true; }
+    if (!S.tabs.some((t) => t.dirty && C.wcOf(t))) return false;
+    C.mayQuit().then((yes) => { if (yes && C.alive(C.win)) { S.quitting = true; C.win.close(); } });
     return true;
+  },
+  // Pages with typed text have their say; the session is written down first, exactly as it is.
+  async mayQuit() {
+    if (S.asking) return false;
+    S.asking = true;
+    C.saveTabs();
+    S.ready = false;
+    const yes = await C.mayLeaveAll();
+    S.asking = false;
+    if (!yes) { S.ready = true; S.quitSure = false; C.saveTabs(); }
+    return yes;
   }
 });
 
@@ -176,11 +188,12 @@ function navAct(a) {
 
 // ---------- keys ----------
 // Shortcuts follow the letters printed on the keys, so they work on a Russian or Ukrainian layout too.
+C.keyOf = keyOf;
 function keyOf(i) {
   const k = String(i.key || '');
   if (/^[\x20-\x7e]$/.test(k) || k.length > 1) return k.toLowerCase();
   const m = /^(?:Key([A-Z])|Digit(\d))$/.exec(i.code || '');
-  return m ? (m[1] || m[2]).toLowerCase() : k.toLowerCase();
+  return m ? (m[1] || m[2]).toLowerCase() : { Comma: ',', Period: '.', Minus: '-', Equal: '=', Slash: '/' }[i.code] || k.toLowerCase();
 }
 
 C.handleKey = (i, from) => {
@@ -248,7 +261,7 @@ C.handleKey = (i, from) => {
     const L = C.computeLayer();
     if (L && L.kind === 'summary') return act(() => { S.summary = null; C.broadcast(); });
     if (L && L.kind === 'quit') return act(() => { S.quitAsk = false; C.broadcast(); });
-    if (L && (L.kind === 'perm' || L.kind === 'share' || L.kind === 'cert')) { const p = S.perms.find((x) => x.tabId === S.active); if (p) return act(() => C.answerPerm({ id: p.id, allow: false })); }
+    if (L && (L.kind === 'perm' || L.kind === 'share' || L.kind === 'cert' || L.kind === 'login')) { const p = S.perms.find((x) => x.tabId === S.active); if (p) return act(() => C.answerPerm({ id: p.id, allow: false })); }
     const t = C.activeTab();
     if (t && t.loading && from === 'page') { const wc = C.wcOf(t); if (wc) wc.stop(); }
   }
@@ -396,13 +409,15 @@ function setupIpc() {
   });
   on('tab:new', () => C.addTab({ url: C.HOME }));
   on('tab:select', (id) => C.select(id));
-  on('tab:close', (id) => C.closeTab(id));
+  // A click in the frame takes the keyboard from the page: give it back, except on the new tab, where the address bar waits.
+  const back = () => { const t = C.activeTab(); if (t && t.url !== C.HOME) C.focusPage(); };
+  on('tab:close', (id) => { C.closeTab(id); back(); });
   on('tab:move', (d) => d && C.moveTab(d.id, d.to));
   on('tab:menu', (d) => d && tabMenu(d.id, d.at));
   on('tab:act', tabAct);
   on('space', (id) => C.setSpace(id));
   on('split', (x) => (typeof x === 'number' ? C.splitAt(x) : C.split()));
-  on('nav', navAct);
+  on('nav', (a) => { navAct(a); back(); });
   on('omni:input', (text) => C.omniInput(text || ''));
   on('omni:move', (d) => C.omniMove(d));
   on('omni:enter', (d) => d && C.omniEnter(String(d.text || ''), d.how || ''));
@@ -418,7 +433,7 @@ function setupIpc() {
     else if (a === 'close') C.win.close();
   });
   on('acct', (d) => d && C.accountAct(String(d.action)));
-  on('yesterday', (id) => { C.closePop(); if (id === 'all') C.saved.data.yesterday.slice().forEach((y) => C.restoreYesterday(y.id)); else if (id === 'clear') { C.saved.data.yesterday = []; C.saved.save(); C.broadcast(); } else C.restoreYesterday(id); });
+  on('yesterday', (id) => { C.closePop(); if (id === 'all') C.restoreAllYesterday(); else if (id === 'clear') { C.saved.data.yesterday = []; C.saved.save(); C.broadcast(); } else C.restoreYesterday(id); });
   on('set', (d) => d && C.changeSetting(String(d.key), d.value));
   on('page', (d) => { C.closePop(); if (d) C.openPage(String(d.page), String(d.section || '')); });
   on('private', () => { C.closePop(); C.addTab({ url: C.HOME, private: true }); });
@@ -426,8 +441,9 @@ function setupIpc() {
     const t = C.activeTab();
     const site = t && C.siteOf(t.url);
     if (!site) return;
-    const list = C.settings.data.support;
-    C.changeSetting('support', list.includes(site) ? list.filter((x) => x !== site) : list.concat([site]));
+    const list = C.listOf(t, 'support');
+    const next = list.includes(site) ? list.filter((x) => x !== site) : list.concat([site]);
+    if (t.private) { S.priv.support = next; C.broadcast(); } else C.changeSetting('support', next);
     const wc = C.wcOf(t);
     if (wc) wc.reload();
   });
@@ -443,19 +459,22 @@ function setupIpc() {
     const list = t.popups || [];
     const site = C.siteOf(t.url);
     if (d.act === 'open' && list[d.i]) C.addTab({ url: list[d.i] }, { after: t });
-    else if (d.act === 'always' && site) { C.changeSetting('popHosts', [...new Set(C.settings.data.popHosts.concat(site))]); t.popups = null; list.forEach((u) => C.addTab({ url: u }, { after: t, activate: false })); }
+    else if (d.act === 'always' && site) { if (t.private) S.priv.pops.push(site); else C.changeSetting('popHosts', [...new Set(C.settings.data.popHosts.concat(site))]); t.popups = null; list.forEach((u) => C.addTab({ url: u }, { after: t, activate: false })); }
     C.closePop();
   });
   on('site:reset', () => {
     const t = C.activeTab();
     const o = t && C.originOf(t.url);
     if (!o) return;
-    const D = C.settings.data;
-    Object.keys(D.perms).forEach((k) => { if (k.startsWith(o + '|')) delete D.perms[k]; });
     const h = C.hostOf(o), site = C.siteOf(o);
-    D.allowHosts = D.allowHosts.filter((x) => x !== h);
-    D.popHosts = D.popHosts.filter((x) => x !== site);
-    C.settings.save();
+    const D = C.settings.data, P = S.priv;
+    const perms = t.private ? P.perms : D.perms;
+    Object.keys(perms).forEach((k) => { if (k.startsWith(o + '|')) delete perms[k]; });
+    if (t.private) { P.allow = P.allow.filter((x) => x !== h); P.pops = P.pops.filter((x) => x !== site); } else {
+      D.allowHosts = D.allowHosts.filter((x) => x !== h);
+      D.popHosts = D.popHosts.filter((x) => x !== site);
+      C.settings.save();
+    }
     C.toast(C.t('Permissions reset for {host}', { host: h }), 'i-shield-ok');
   });
   on('site:clear', async () => {
@@ -475,11 +494,11 @@ function setupIpc() {
     if (!t || !t.blocked) return;
     const v = t.blocked;
     if (a === 'real' && v.real) C.go(t, 'https://' + v.real + '/');
-    else if (a === 'anyway') { C.settings.data.allowHosts.push(v.host); C.settings.save(); C.go(t, t.url); }
+    else if (a === 'anyway') { C.listOf(t, 'allowHosts').push(v.host); if (!t.private) C.settings.save(); C.go(t, t.url); }
     else if (a === 'close') C.closeTab(t.id);
   });
   on('find', findText);
-  on('zoom', (step) => C.zoom(step));
+  on('zoom', (step) => { C.zoom(step); if (!S.pop) back(); });
   on('star', star);
   on('fav', (d) => {
     if (!d) return;
@@ -513,7 +532,7 @@ function setupIpc() {
     else if (a === 'full') C.toggleF11();
     else if (a === 'folder') shell.openPath(C.downloadDir());
   });
-  on('quit', (yes) => { S.quitAsk = false; if (yes) { S.quitting = true; C.win.close(); } else C.broadcast(); });
+  on('quit', (yes) => { S.quitAsk = false; S.quitSure = !!yes; if (yes) C.win.close(); else C.broadcast(); });
   C.setupMedia();
   C.setupPages();
 }
@@ -540,9 +559,9 @@ function start() {
   C.quiet = new Quiet({
     dir, busy: () => S.match.on, onReady: () => C.broadcast(),
     isOn: () => C.settings.data.quietOn,
-    skip: (d) => { const t = C.byWc.get(d.webContentsId); const site = C.siteOf(t ? t.url : d.referrer || ''); return !!site && C.settings.data.support.includes(site); },
-    skipSender: (wc, url) => { const t = wc && C.byWc.get(wc.id); const site = C.siteOf(t ? t.url : url); return !!site && C.settings.data.support.includes(site); },
-    guard: C.guardFrame, upgrade: C.upgrade,
+    skip: (d) => { const t = C.byWc.get(d.webContentsId); const site = C.siteOf(t ? t.url : d.referrer || ''); return !!site && C.listOf(t, 'support').includes(site); },
+    skipSender: (wc, url) => { const t = wc && C.byWc.get(wc.id); const site = C.siteOf(t ? t.url : url); return !!site && C.listOf(t, 'support').includes(site); },
+    guard: C.guardFrame, signin: C.signinRequest, upgrade: C.upgrade,
     onBlocked: (wcId, kind) => {
       const t = C.byWc.get(wcId);
       if (t) t[kind] += 1;

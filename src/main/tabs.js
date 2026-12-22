@@ -63,7 +63,8 @@ function addTab(o, opt = {}) {
     opened: o.opened || C.now(), seen: o.seen || C.now(), view: null, loading: false, audible: false, ads: 0, trk: 0, media: {}
   };
   if (o.nav) t.nav = o.nav;
-  if (!t.title) t.title = C.isInternal(t.url) ? '' : C.hostOf(t.url) || t.url;
+  if (o.typed) t.typedFirst = true;
+  if (!t.title) t.title = C.isInternal(t.url) ? '' : C.hostOf(t.url) || (opt.want && C.hostOf(opt.want)) || t.url;
   let idx = S.tabs.length;
   if (t.pinned) idx = S.tabs.filter((x) => x.pinned).length;
   else if (Number.isInteger(opt.index)) idx = Math.max(S.tabs.filter((x) => x.pinned).length, Math.min(opt.index, S.tabs.length));
@@ -77,7 +78,7 @@ function addTab(o, opt = {}) {
     }
   }
   S.tabs.splice(idx, 0, t);
-  if (opt.given) newView(t, opt.given);
+  if (opt.given) { newView(t, opt.given); t.given = true; t.want = opt.want && opt.want !== 'about:blank' ? opt.want : null; }
   if (opt.activate !== false) {
     if (from) t.back = from.id; // closing it right away returns here
     select(t.id);
@@ -110,17 +111,19 @@ function ensure(t) {
   t.nav = null;
   t.parked = false;
   newView(t);
-  if (nav && nav.entries && nav.entries.length && !t.blocked && !t.error && !guard.check(t.url, C.settings.data.allowHosts)) {
+  if (nav && nav.entries && nav.entries.length && !t.blocked && !t.error && !C.verdict(t.url, t)) {
     C.applySignin(t.view.webContents, t.url);
     t.view.webContents.navigationHistory.restore({ entries: nav.entries, index: nav.index }).catch(() => {});
-  } else go(t, t.url);
+  } else { const first = t.typedFirst; t.typedFirst = false; go(t, t.url, first); }
   return t.view;
 }
 
-function go(t, url) {
+// typed: written by hand without http:// or https://, so http may answer if https doesn't.
+function go(t, url, typed) {
   if (!url) return;
-  if (!C.wcOf(t)) { t.url = url; t.nav = null; ensure(t); return; }
-  const v = C.verdict(url);
+  t.typed = typed ? { url, at: C.now() } : null;
+  if (!C.wcOf(t)) { t.url = url; t.nav = null; t.typedFirst = !!typed; ensure(t); return; }
+  const v = C.verdict(url, t);
   if (v) { block(t, url, v); return; }
   t.blocked = null;
   t.error = null;
@@ -180,16 +183,17 @@ function wire(t, wc) {
       if (touched(t) && /^[a-z][a-z0-9+.-]*:/i.test(d.url) && !/^(file|data|javascript|solby|chrome|devtools|view-source|about|filesystem):/i.test(d.url)) wc.executeJavaScript('location.href=' + JSON.stringify(d.url), true).catch(() => {});
       return { action: 'deny' };
     }
-    if (!touched(t) && !C.settings.data.popHosts.includes(C.siteOf(t.url))) {
+    const free = C.listOf(t, 'popHosts').includes(C.siteOf(t.url));
+    if (!touched(t) && !free) {
       // Nobody clicked: the page opens windows by itself. They wait behind a small mark in the address bar.
       if (/^https?:/i.test(d.url)) { t.popups = (t.popups || []).concat(d.url).slice(-20); C.broadcast(); }
       return { action: 'deny' };
     }
-    if (d.disposition === 'new-window') return { action: 'allow', overrideBrowserWindowOptions: popupOptions() };
+    if (!free) t.touch = 0; // one click, one window
+    if (d.disposition === 'new-window') return { action: 'allow', outlivesOpener: true, overrideBrowserWindowOptions: popupOptions() };
     const opt = { activate: d.disposition !== 'background-tab', after: t };
-    // Google's sign-in needs its own name from the first byte, so Solby opens it itself.
-    if (signin.isSignin(d.url)) { addTab({ url: d.url }, opt); return { action: 'deny' }; }
-    return { action: 'allow', createWindow: (o) => addTab({ url: d.url || 'about:blank' }, Object.assign(opt, { given: o })).view.webContents };
+    // The new page belongs to its opener until something really loads, so the tab starts as an empty one.
+    return { action: 'allow', outlivesOpener: true, createWindow: (o) => { C.applySignin(o.webContents, d.url); return addTab({ url: 'about:blank' }, Object.assign(opt, { given: o, want: d.url })).view.webContents; } };
   });
   wc.once('destroyed', () => { // the page closed itself (window.close)
     if (S.ending || !t.view || t.wcId !== id) return;
@@ -197,27 +201,32 @@ function wire(t, wc) {
     t.view = null;
     C.byWc.delete(id);
     if (C.alive(C.win) && C.win.contentView.children.includes(v)) C.win.contentView.removeChildView(v);
-    if (S.tabs.includes(t)) closeTab(t.id);
+    if (t.left) { t.parked = true; t.left(true); return; } // Solby is closing: the tab stays in the saved session
+    if (S.tabs.includes(t)) closeTab(t.id, true);
   });
   wc.on('before-mouse-event', (_e, m) => { if (m.type === 'mouseDown') t.touch = C.now(); });
   // The page asks to stay ("unsaved changes"): the person decides.
-  wc.on('will-prevent-unload', (e) => { if (askLeave(wc)) e.preventDefault(); else { t.want = null; C.broadcast(); } });
+  wc.on('will-prevent-unload', (e) => {
+    if (askLeave(wc)) { e.preventDefault(); return; }
+    t.want = null;
+    t.closing = false;
+    if (t.left) t.left(false);
+    C.broadcast();
+  });
   wc.on('did-create-window', (pw) => wirePopup(pw, t));
   // A web page may not walk into Solby's own pages or into files on this computer.
-  const fence = (e, url) => { const from = wc.getURL(); if (/^https?:/i.test(from) && /^(solby|file):/i.test(url)) e.preventDefault(); };
+  const fence = (e, url) => { if (/^(solby|file):/i.test(url) && !/^(solby|file):/i.test(wc.getURL())) e.preventDefault(); };
   wc.on('will-navigate', (e) => fence(e, e.url));
   wc.on('will-redirect', (e) => { if (e.isMainFrame) fence(e, e.url); });
   wc.on('focus', () => { if (C.alive(C.win)) C.win.webContents.send('page-focus'); if (S.split && t.id !== S.active && C.splitPair() && C.splitPair().includes(t)) activate(t); });
   wc.on('did-start-loading', () => { t.loading = true; C.broadcast(); });
   wc.on('did-stop-loading', () => { t.loading = false; t.want = null; nav(t); C.broadcast(); });
-  wc.on('did-start-navigation', (d) => {
-    if (!d.isMainFrame || d.isSameDocument) return;
-    t.ads = 0; t.trk = 0; t.limited = false; t.dirty = false; t.capture = false; t.media = {}; t.popups = null;
-    // The site changed: whatever the last page was asking for is no longer its question.
-    dropPerms(t.id);
-  });
   C.watchSignin(wc);
-  wc.on('did-navigate', (_e, url) => { arrived(t, url, false); if (signin.isRejected(url)) C.signinRefused(wc, url); });
+  wc.on('did-navigate', (_e, url) => {
+    // Only now is the old page gone. (A link that turns into a download or opens an app changes nothing.)
+    t.ads = 0; t.trk = 0; t.limited = false; t.dirty = false; t.capture = false; t.media = {}; t.popups = null; t.came = true; t.typedIn = null; t.iconKept = false;
+    dropPerms(t.id);
+    arrived(t, url, false); if (signin.isRejected(url)) C.signinRefused(wc, url); });
   wc.on('did-navigate-in-page', (_e, url, isMain) => { if (isMain) arrived(t, url, true); });
   wc.on('page-title-updated', (_e, title) => {
     if (t.blocked || C.isInternal(wc.getURL())) return;
@@ -230,13 +239,15 @@ function wire(t, wc) {
   wc.on('page-favicon-updated', (_e, list) => {
     if (t.blocked || C.isInternal(wc.getURL())) return;
     t.favicon = C.liveIcon((list || [])[0]);
-    if (t.favicon && !t.private) { C.hist.favicon(t.url, t.favicon); C.favs.icon(t.url, t.favicon); }
-    save();
+    // The first icon of a page is its face; later ones are counters and animations, not worth writing down.
+    if (t.favicon && !t.private && !t.iconKept) { t.iconKept = true; C.hist.favicon(t.url, C.smallIcon(t.favicon)); C.favs.icon(t.url, t.favicon); }
+    saveSoon();
     C.broadcast();
   });
-  wc.on('audio-state-changed', (e) => { t.audible = !!e.audible; if (t.audible) t.seen = C.now(); C.broadcast(); });
+  wc.on('audio-state-changed', (e) => { t.audible = !!e.audible; t.seen = C.now(); C.broadcast(); });
   wc.on('did-fail-load', (_e, code, desc, url, isMain) => {
     if (!isMain || t.blocked || C.isInternal(url)) return;
+    if (t.restarting === url) { t.restarting = ''; return; } // starting again under Google's sign-in name (session.js)
     if (code === -3) return; // stopped or replaced by a newer address; did-stop-loading puts the bar right
     if (C.httpFallback(t, wc, code, url)) return;
     fail(t, code, desc || 'The page did not answer', url);
@@ -295,7 +306,13 @@ function arrived(t, url, inPage) {
     if (t.view) t.view.setBackgroundColor(paper(t));
     t.cameAt = C.now();
   }
-  if (/^https?:/i.test(url) && !t.private) C.hist.visit(url, inPage ? t.title : '', t.pinned ? '' : t.space);
+  t.typed = null;
+  clearTimeout(t.stay);
+  if (/^https?:/i.test(url) && !t.private) {
+    if (!inPage) C.hist.visit(url, '', t.pinned ? '' : t.space);
+    // Maps and players rewrite their address all the time; only one that stays for a while is a place worth remembering.
+    else if (moved) t.stay = setTimeout(() => { if (t.url === url && S.tabs.includes(t)) C.hist.visit(url, t.title, t.pinned ? '' : t.space, true); }, 3000);
+  }
   if (changedSite || !inPage) { C.applyVolume(t); applyZoom(t); }
   nav(t);
   save();
@@ -346,7 +363,7 @@ function select(id) {
   C.attach();
   if (S.match.on && prev && prev !== t) rest1(prev); // looked at during a match: back to sleep
   if (t.slept) wake(t);
-  if (S.pop && S.pop.kind !== 'menu') S.pop = null;
+  S.pop = null;
   if (S.find) C.stopFind();
   if (t.url === C.HOME) C.focusOmni(); else C.focusPage();
   save();
@@ -367,26 +384,60 @@ function activate(t) {
 function setSpace(id) {
   const D = C.settings.data;
   if (!SPACES.includes(id) || D.space === id) return;
+  S.fromSpace = D.space;
   D.space = id;
   C.settings.save();
   const last = C.tabById(S.lastBy[id]);
   const own = S.tabs.filter((t) => !t.pinned && t.space === id);
   const pick = last && last.space === id && !last.pinned ? last : own[own.length - 1];
   if (pick) select(pick.id); else addTab({ url: C.HOME, space: id });
+  S.fromSpace = '';
   C.broadcast();
 }
 
 // ---------- close ----------
-function closeTab(id) {
+// Where the tab has been, to bring it back later. A page that was written by another page can't be fetched again.
+function pastOf(t) {
+  const wc = C.wcOf(t);
+  if (!wc || t.blocked || t.error || !/^(https?|file|solby):/i.test(t.url)) return null;
+  try { return { entries: wc.navigationHistory.getAllEntries(), index: wc.navigationHistory.getActiveIndex() }; } catch (e) { return null; }
+}
+
+// Before Solby closes: pages with typed text get their question. False = the person wants to stay.
+async function mayLeaveAll() {
+  for (const t of S.tabs.filter((x) => x.dirty && !x.slept && C.wcOf(x))) {
+    const nav = pastOf(t);
+    const gone = await new Promise((done) => {
+      t.left = done;
+      const wc = C.wcOf(t);
+      wc.close({ waitForBeforeUnload: true });
+      setTimeout(() => done(true), 4000);
+    });
+    t.left = null;
+    t.nav = nav;
+    if (!gone) { select(t.id); return false; }
+  }
+  return true;
+}
+
+function closeTab(id, sure) {
   const i = S.tabs.findIndex((t) => t.id === id);
   if (i < 0) return;
   const t = S.tabs[i];
+  const live = C.wcOf(t);
+  // Something was typed here: the page may ask "leave without saving?" first; it closes itself if the answer is yes.
+  if (!sure && live && t.dirty && !t.slept && !t.blocked && !t.error) {
+    if (t.closing) return;
+    t.closing = true;
+    t.nav = pastOf(t);
+    live.close({ waitForBeforeUnload: true });
+    setTimeout(() => { if (t.closing && S.tabs.includes(t) && C.wcOf(t) === live) closeTab(id, true); }, 5000); // the page hangs
+    return;
+  }
   const row = shown();
   const at = row.indexOf(t);
   if (!t.private && !C.isInternal(t.url) && t.url) {
-    const wc = C.wcOf(t);
-    let past = t.nav || null;
-    if (wc && !t.blocked && !t.error) { try { past = { entries: wc.navigationHistory.getAllEntries(), index: wc.navigationHistory.getActiveIndex() }; } catch (e) { /* no history */ } }
+    const past = pastOf(t) || t.nav || null;
     S.closed.unshift({ tab: { url: t.url, title: t.title, favicon: t.favicon, pinned: t.pinned, space: t.space, nav: past }, index: i });
     S.closed.length = Math.min(S.closed.length, 25);
     C.saved.data.closed.unshift({ url: t.url, title: t.title, favicon: C.smallIcon(t.favicon), space: t.space });
@@ -404,6 +455,7 @@ function closeTab(id) {
     const next = partner || C.tabById(t.back) || row[at + 1] && !row[at + 1].pinned && row[at + 1] || row[at - 1] || row[at + 1];
     if (next) select(next.id); else addTab({ url: C.HOME });
   }
+  else if (pair) C.attach(); // the other half takes the whole place
   if (t.private && !S.tabs.some((x) => x.private)) C.forgetPrivate();
   save();
   C.broadcast();
@@ -414,6 +466,10 @@ function destroyView(t) {
   const v = t.view;
   t.view = null;
   t.slept = false;
+  t.media = {};
+  t.audible = false;
+  t.came = false;
+  t.given = false;
   C.byWc.delete(t.wcId);
   if (C.alive(C.win) && C.win.contentView.children.includes(v)) C.win.contentView.removeChildView(v);
   try { v.webContents.close(); } catch (e) { /* already gone */ }
@@ -457,12 +513,13 @@ function moveTab(id, to) {
 function sendToSpace(id, space) {
   const t = C.tabById(id);
   if (!t || t.pinned || !SPACES.includes(space) || t.space === space) return;
-  if (S.split && (S.split.a === id || S.split.b === id)) S.split = null;
+  const pair = S.split && (S.split.a === id || S.split.b === id);
+  if (pair) S.split = null;
   const row = shown();
   const at = row.indexOf(t);
   t.space = space;
   S.lastBy[space] = t.id;
-  if (S.active === id) { const next = row[at + 1] || row[at - 1]; if (next) select(next.id); else addTab({ url: C.HOME }); }
+  if (S.active === id) { const next = row[at + 1] || row[at - 1]; if (next) select(next.id); else addTab({ url: C.HOME }); } else if (pair) C.attach();
   save();
   C.toast(C.t('Moved to “{space}”', { space: C.t(C.SPACE_NAMES[space]) }), 'i-check', { label: C.t('Go there'), run: () => select(id) });
 }
@@ -470,10 +527,7 @@ function sendToSpace(id, space) {
 function duplicate(id) {
   const t = C.tabById(id);
   if (!t) return;
-  const wc = C.wcOf(t);
-  let past = null;
-  if (wc && !t.blocked && !t.error) past = { entries: wc.navigationHistory.getAllEntries(), index: wc.navigationHistory.getActiveIndex() };
-  addTab({ url: t.url, title: t.title, favicon: t.favicon, private: t.private, nav: past }, { after: t });
+  addTab({ url: t.url, title: t.title, favicon: t.favicon, private: t.private, nav: pastOf(t) }, { after: t });
 }
 
 function cycle(dir) {
@@ -493,7 +547,7 @@ function nth(n) {
 function splitPair() {
   if (!S.split) return null;
   const a = C.tabById(S.split.a), b = C.tabById(S.split.b);
-  if (!a || !b) return null;
+  if (!a || !b || !inSpace(a) || !inSpace(b)) return null;
   return S.active === a.id || S.active === b.id ? [a, b] : null;
 }
 
@@ -530,7 +584,8 @@ function splitAt(x) {
 function maybeRest() {
   const D = C.settings.data;
   const cur = C.activeTab();
-  if (cur && C.alive(C.win) && C.win.isFocused()) cur.seen = C.now(); // being read right now
+  const inView = splitPair() || [cur];
+  if (C.alive(C.win) && C.win.isFocused()) inView.forEach((t) => { if (t) t.seen = C.now(); }); // being read right now
   if (!D.rest) return;
   const b = new Date();
   b.setHours(4, 0, 0, 0);
@@ -539,7 +594,7 @@ function maybeRest() {
   if (D.lastRest >= boundary) return;
   D.lastRest = C.now();
   C.settings.save();
-  const tired = S.tabs.filter((t) => !t.pinned && !t.private && t.id !== S.active && !t.audible && !t.dirty && !t.capture && C.now() - t.seen >= C.FADE && !C.isInternal(t.url));
+  const tired = S.tabs.filter((t) => !t.pinned && t.id !== S.active && !busyTab(t) && C.now() - t.seen >= C.FADE && !C.isInternal(t.url));
   if (!tired.length) return;
   const items = tired.map((t) => ({ id: 'y' + t.id + '-' + C.now(), title: t.title, url: t.url, favicon: C.smallIcon(t.favicon), space: t.space, at: C.now() }));
   C.saved.data.yesterday = items.concat(C.saved.data.yesterday).slice(0, 300);
@@ -552,26 +607,42 @@ function restoreYesterday(yid) {
   const y = C.saved.data.yesterday.find((x) => x.id === yid);
   if (!y) return;
   C.saved.data.yesterday = C.saved.data.yesterday.filter((x) => x !== y);
-  addTab({ url: y.url, title: y.title, favicon: y.favicon });
+  addTab({ url: y.url, title: y.title, favicon: y.favicon, space: SPACES.includes(y.space) ? y.space : undefined });
 }
 
-// May this tab's page be let go? Never one that plays, records, holds typed text, or carries Lobby's voice.
+// All of them come back asleep, each to its own space; only the first one of this space opens.
+function restoreAllYesterday() {
+  const list = C.saved.data.yesterday;
+  C.saved.data.yesterday = [];
+  const made = list.map((y) => addTab({ url: y.url, title: y.title, favicon: y.favicon, space: SPACES.includes(y.space) ? y.space : undefined }, { activate: false }));
+  made.forEach((t) => { t.parked = true; });
+  const first = made.find(inSpace);
+  if (first) select(first.id);
+}
+
+// Something is going on in this tab, or it could not be brought back: leave it alone. Sound, calls, typed text,
+// Lobby's voice, a download, a page written by another page, the one next to the active one.
+function busyTab(t) {
+  if (t.audible || t.dirty || t.private || !/^(https?|file|solby):/i.test(t.url)) return true;
+  if (t.capture && C.now() - Math.max(t.seen, t.capture) < 2 * 3600000) return true; // a silent call; after two quiet hours it is over
+  const pair = splitPair();
+  if (pair && pair.includes(t)) return true;
+  if (C.hostOf(t.url) === C.LOBBY_HOST || C.settings.data.neverSleep.includes(C.siteOf(t.url))) return true;
+  if (Object.values(t.media).some((m) => m.playing || m.pip)) return true;
+  return S.downloads.some((d) => d.item && d.from === t.id);
+}
+
+// May this tab's page be let go?
 function canPark(t) {
   const wc = C.wcOf(t);
-  if (!wc || t.id === S.active || t.audible || t.loading || t.dirty || t.capture || t.private) return false;
-  const pair = splitPair();
-  if (pair && pair.includes(t)) return false;
-  if (C.hostOf(t.url) === C.LOBBY_HOST || C.settings.data.neverSleep.includes(C.siteOf(t.url))) return false;
-  if (Object.values(t.media).some((m) => m.playing || m.pip)) return false;
-  if (wc.isDevToolsOpened() || wc.isBeingCaptured()) return false;
-  return !S.downloads.some((d) => d.item && d.from === t.id);
+  return !!wc && t.id !== S.active && !t.loading && !busyTab(t) && !wc.isDevToolsOpened() && !wc.isBeingCaptured();
 }
 
 // Close the page but keep the tab: title, icon, back history and scroll place stay; memory returns to the computer.
 function park(t) {
   const wc = C.wcOf(t);
   if (!wc) return false;
-  if (!t.blocked && !t.error && !C.isInternal(t.url)) { try { t.nav = { entries: wc.navigationHistory.getAllEntries(), index: wc.navigationHistory.getActiveIndex() }; } catch (e) { t.nav = null; } }
+  t.nav = C.isInternal(t.url) ? null : pastOf(t);
   destroyView(t);
   t.parked = true;
   return true;
@@ -639,7 +710,12 @@ async function freeze(t) {
   if (!wc) return;
   t.slept = true;
   await lifecycle(wc, 'frozen');
-  try { const pid = wc.getOSProcessId(); if (t.nice == null) t.nice = os.getPriority(pid); os.setPriority(pid, os.constants.priority.PRIORITY_LOW); } catch (e) { /* not allowed */ }
+  // Tabs of one site can share a process: it steps back only when nobody in it is awake.
+  try {
+    const pid = wc.getOSProcessId();
+    const awake = S.tabs.some((x) => x !== t && !x.slept && C.wcOf(x) && C.wcOf(x).getOSProcessId() === pid);
+    if (!awake) { if (!S.nice.has(pid)) S.nice.set(pid, os.getPriority(pid)); os.setPriority(pid, os.constants.priority.PRIORITY_LOW); }
+  } catch (e) { /* not allowed */ }
 }
 
 async function wake(t) {
@@ -648,8 +724,7 @@ async function wake(t) {
   const wc = C.wcOf(t);
   if (!wc) return;
   // Chromium keeps hidden tabs below normal by itself: put back what was there.
-  try { os.setPriority(wc.getOSProcessId(), t.id === S.active || t.nice == null ? os.constants.priority.PRIORITY_NORMAL : t.nice); } catch (e) { /* not allowed */ }
-  t.nice = null;
+  try { const pid = wc.getOSProcessId(); if (S.nice.has(pid)) { os.setPriority(pid, t.id === S.active ? os.constants.priority.PRIORITY_NORMAL : S.nice.get(pid)); S.nice.delete(pid); } } catch (e) { /* not allowed */ }
   await lifecycle(wc, 'active');
   // "frozen" also hid the page, and "active" doesn't show it again: nudge the view, or its animations stay dead.
   if (t.id === S.active && t.view) { t.view.setVisible(false); t.view.setVisible(true); }
@@ -714,6 +789,9 @@ function popupOptions() {
 // Sign-in popups keep window.opener; their title always shows the real host.
 function wirePopup(pw, t) {
   pw.setMenuBarVisibility(false);
+  C.popups.set(pw.webContents.id, { tab: t, touch: () => { touch = C.now(); } });
+  const pid = pw.webContents.id;
+  pw.webContents.once('destroyed', () => C.popups.delete(pid));
   const b = pw.getBounds();
   const a = screen.getDisplayMatching(C.alive(C.win) ? C.win.getBounds() : b).workArea; // a page may not hide its window beyond the edge
   if (b.x < a.x || b.y < a.y || b.x + b.width > a.x + a.width || b.y + b.height > a.y + a.height) { const w = Math.min(b.width, a.width), h = Math.min(b.height, a.height); pw.setBounds({ width: w, height: h, x: Math.round(a.x + (a.width - w) / 2), y: Math.round(a.y + (a.height - h) / 2) }); }
@@ -726,19 +804,23 @@ function wirePopup(pw, t) {
   wc.on('did-navigate', (_e, url) => { title(); if (signin.isRejected(url)) C.signinRefused(wc, url); });
   C.watchSignin(wc);
   wc.on('page-title-updated', (e) => { e.preventDefault(); title(); });
-  wc.on('will-navigate', (e) => { if (/^(solby|file):/i.test(e.url)) e.preventDefault(); });
+  const fence = (e) => { if (/^(solby|file):/i.test(e.url)) e.preventDefault(); };
+  wc.on('will-navigate', fence);
+  wc.on('will-redirect', (e) => { if (e.isMainFrame) fence(e); });
   wc.on('did-create-window', (p2) => wirePopup(p2, t));
   wc.setWindowOpenHandler((d) => {
     if (!mayOpen(wc, d.url) || C.now() - touch > 5000) return { action: 'deny' };
-    if (d.disposition === 'new-window') return { action: 'allow', overrideBrowserWindowOptions: popupOptions() };
+    touch = 0;
+    if (d.disposition === 'new-window') return { action: 'allow', outlivesOpener: true, overrideBrowserWindowOptions: popupOptions() };
     if (/^https?:/i.test(d.url)) addTab({ url: d.url, private: t.private }, { after: S.tabs.includes(t) ? t : undefined });
     return { action: 'deny' };
   });
   wc.on('before-input-event', (e, i) => {
     if (i.type !== 'keyDown') return;
     touch = C.now();
-    if (i.control && !i.alt && i.code === 'KeyW') { e.preventDefault(); pw.close(); }
-    else if (i.key === 'F5' || (i.control && !i.alt && i.code === 'KeyR')) { e.preventDefault(); wc.reload(); }
+    const k = C.keyOf(i);
+    if (i.control && !i.alt && k === 'w') { e.preventDefault(); pw.close(); }
+    else if (k === 'f5' || (i.control && !i.alt && k === 'r')) { e.preventDefault(); wc.reload(); }
   });
 }
 
@@ -746,7 +828,7 @@ const popupOf = (wc) => { const w = BrowserWindow.fromWebContents(wc); return w 
 
 Object.assign(C, {
   inSpace, shown, pageTitle, saveTabs: save, restoreSession, addTab, ensure, go, block, fail, select, setSpace, closeTab, closeMany, reopenClosed, togglePin, moveTab,
-  sendToSpace, duplicate, cycle, nth, splitPair, split, splitAt, maybeRest, restoreYesterday, park, canPark, memoryList, tidy, freeze, wake, enterMatch, exitMatch,
+  sendToSpace, duplicate, cycle, nth, splitPair, split, splitAt, maybeRest, restoreYesterday, restoreAllYesterday, mayLeaveAll, park, canPark, memoryList, tidy, freeze, wake, enterMatch, exitMatch,
   applyZoom, nav, popupOf, destroyView, touched, mayOpen,
   SPACE_NAMES: { home: 'Home', work: 'Work', cinema: 'Cinema', play: 'Play' }
 });

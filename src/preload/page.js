@@ -6,6 +6,49 @@
 // 4) Tells Solby what it must know to be polite: a video is playing, text was typed, something was clicked.
 const { contextBridge, ipcRenderer } = require('electron');
 
+// Runs inside the page, before the page's own code. blocked(kind): did the person answer "Block" here?
+function rights(blocked) {
+  // The old way to ask for the camera can also ask for "the desktop", which skips the choice of a window. It gets a copy
+  // of the request without tricks, and never the desktop.
+  const guardMedia = (host, name) => {
+    const real = host && host[name];
+    if (typeof real !== 'function') return;
+    const wrapped = new Proxy(real, {
+      apply(target, self, args) {
+        let plain = args[0];
+        try { plain = JSON.parse(JSON.stringify(args[0] === undefined ? {} : args[0])); } catch (e) { /* let the browser complain */ }
+        if (/"chromeMediaSource(Id)?"/.test(JSON.stringify(plain) || '')) {
+          const err = new DOMException('Permission denied', 'NotAllowedError');
+          if (typeof args[2] === 'function') { args[2](err); return undefined; }
+          return Promise.reject(err);
+        }
+        return Reflect.apply(target, self, [plain].concat(args.slice(1)));
+      }
+    });
+    try { Object.defineProperty(host, name, { value: wrapped, writable: true, configurable: true, enumerable: true }); } catch (e) { /* locked */ }
+  };
+  if (window.MediaDevices) guardMedia(MediaDevices.prototype, 'getUserMedia');
+  ['getUserMedia', 'webkitGetUserMedia'].forEach((n) => { if (n in Navigator.prototype) guardMedia(Navigator.prototype, n); });
+
+  // Electron answers "denied" both for "never asked" and for "blocked"; a page that looks first would then never ask.
+  if (window.Notification) {
+    const d = Object.getOwnPropertyDescriptor(Notification, 'permission');
+    if (d && d.get) { try { Object.defineProperty(Notification, 'permission', { configurable: true, enumerable: d.enumerable, get() { const v = d.get.call(Notification); return v === 'denied' && !blocked('notify') ? 'default' : v; } }); } catch (e) { /* locked */ } }
+  }
+  if (window.Permissions && Permissions.prototype.query) {
+    const KIND = { notifications: 'notify', camera: 'cam', microphone: 'mic', geolocation: 'geo', midi: 'midi', 'clipboard-read': 'clipboard' };
+    Permissions.prototype.query = new Proxy(Permissions.prototype.query, {
+      apply(target, self, args) {
+        const kind = KIND[args[0] && args[0].name];
+        return Reflect.apply(target, self, args).then((st) => (kind && st.state === 'denied' && !blocked(kind) && !((kind === 'cam' || kind === 'mic') && blocked('camMic')) ? new Proxy(st, {
+          get(o, k) { if (k === 'state' || k === 'status') return 'prompt'; const v = Reflect.get(o, k, o); return typeof v === 'function' ? v.bind(o) : v; },
+          set(o, k, v) { return Reflect.set(o, k, v, o); }
+        }) : st));
+      }
+    });
+  }
+}
+
 if (location.protocol === 'solby:') {
   if (window === window.top) {
     contextBridge.exposeInMainWorld('solbyPage', {
@@ -14,7 +57,10 @@ if (location.protocol === 'solby:') {
       onRefresh: (fn) => { if (typeof fn === 'function') ipcRenderer.on('solby:refresh', () => fn()); }
     });
   }
-} else if (/^https?:$/.test(location.protocol)) {
+} else if (!/^(file|chrome|devtools|chrome-extension):$/.test(location.protocol)) {
+  // ---------- one page can't film the whole screen by an old trick, and learns its rights honestly ----------
+  const no = new Set();
+  try { contextBridge.executeInMainWorld({ func: rights, args: [(k) => no.has(k)] }); } catch (e) { /* older Electron */ }
   // Firefox mode exists only on Google's sign-in host (see main/signin.js): there the page should see
   // one consistent browser, so the Chromium-only client-hints API is hidden before the page runs.
   if (/ Firefox\//.test(navigator.userAgent)) {
@@ -116,13 +162,21 @@ if (location.protocol === 'solby:') {
   });
 
   // ---------- typed text and clicks ----------
+  // Unfinished text keeps the tab awake; a sent message or an emptied field lets it go again.
   let dirty = false;
-  document.addEventListener('input', (e) => { if (!dirty && e.isTrusted) { dirty = true; ipcRenderer.send('page:dirty'); } }, true);
-  if (window !== window.top) {
-    let last = 0;
-    const touch = (e) => { if (e.isTrusted && Date.now() - last > 1000) { last = Date.now(); ipcRenderer.send('page:touch'); } };
-    ['pointerdown', 'keydown'].forEach((n) => window.addEventListener(n, touch, true));
-  }
+  let field = null;
+  const weigh = () => {
+    const v = field && field.isConnected ? (typeof field.value === 'string' ? field.value : field.textContent) : '';
+    const now = !!String(v || '').trim();
+    if (now !== dirty) { dirty = now; ipcRenderer.send('page:dirty', now); }
+  };
+  document.addEventListener('input', (e) => { if (e.isTrusted) { const el = e.composedPath()[0]; if (!el || /^(checkbox|radio|range|color|search)$/.test(el.type || '')) return; field = el; weigh(); } }, true);
+  document.addEventListener('submit', () => setTimeout(() => { field = null; weigh(); }, 300), true);
+  ['keyup', 'click'].forEach((n) => document.addEventListener(n, () => { if (dirty) setTimeout(weigh, 400); }, true));
+  // Solby sees mouse and keys in the page itself; it does not see fingers, nor anything inside frames.
+  const inner = window !== window.top;
+  const touch = (e) => { if (e.isTrusted && (inner || (e.pointerType && e.pointerType !== 'mouse'))) ipcRenderer.send('page:touch'); };
+  (inner ? ['pointerdown', 'keydown'] : ['pointerdown']).forEach((n) => window.addEventListener(n, touch, true));
 
   document.addEventListener('play', (e) => {
     const el = e.target;
@@ -142,6 +196,7 @@ if (location.protocol === 'solby:') {
     if (!v) return;
     gain = v.gain;
     clear = v.clear;
+    (v.no || []).forEach((k) => no.add(k));
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', refresh, { once: true });
     else refresh();
   }).catch(() => {});

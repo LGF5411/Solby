@@ -111,7 +111,9 @@ body.win .caps{width:138px}body.win .caps button{display:none}
 #omni:not(:focus-within) #q.masked{color:transparent}
 #show{position:absolute;inset:0;display:flex;align-items:center;pointer-events:none;color:var(--sub);white-space:nowrap;overflow:hidden}
 #show b{font-weight:500;color:var(--ink)}
-#show span{white-space:pre}
+#show span{white-space:pre}#show b,#show .fix{flex:none}
+#show .sub{flex:0 1 auto;min-width:0;overflow:hidden;display:flex;justify-content:flex-end}#show .sub i{font-style:normal;flex:none}
+#show .rest{flex:0 1000 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
 #omni:focus-within #show{display:none}
 .chip{flex:none;height:26px;min-width:28px;padding:0 7px;border-radius:8px;display:flex;align-items:center;justify-content:center;gap:5px;font-size:var(--t-sub);color:var(--sub);font-variant-numeric:tabular-nums}
 #star.on{color:var(--acc)}

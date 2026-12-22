@@ -204,6 +204,8 @@ for (const c of sendable) ok(heard.has(c), 'channel ' + c + ' is sent but nobody
 for (const f of ['shell.js', 'overlay.js']) for (const [, c] of fs.readFileSync(path.join(SRC, 'renderer', f), 'utf8').matchAll(/\bsend\('([a-z:]+)'/g)) ok(sendable.has(c), f + ' sends ' + c + ', which the bridge does not pass');
 const pkg = require('../package.json');
 ok(fs.existsSync(path.join(ROOT, pkg.main)), 'package.json main exists');
+const fuses = pkg.build.electronFuses || {};
+ok(fuses.grantFileProtocolExtraPrivileges === false && fuses.enableCookieEncryption === true && fuses.runAsNode === false && fuses.enableNodeOptionsEnvironmentVariable === false && fuses.enableNodeCliInspectArguments === false && fuses.onlyLoadAppFromAsar === true, 'the packaged program is locked: local pages read no other files, cookies are encrypted, nobody runs code through it');
 ok(fs.existsSync(path.join(ROOT, 'build', 'icon.ico')) && fs.existsSync(path.join(ROOT, 'build', 'icon.png')), 'app icon exists');
 
 console.log(failed ? '\n' + failed + ' failed, ' + passed + ' passed' : '\nAll ' + passed + ' checks passed');

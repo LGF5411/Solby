@@ -101,8 +101,10 @@ function touchFavs() { S.favRev = (S.favRev || 0) + 1; C.broadcast(); }
 // One door for changing a setting, whoever asks (the settings page or a card).
 function change(key, value) {
   if (!settings.set(C.settings.data, key, value)) return false;
+  if (key === 'rest' && value) C.settings.data.lastRest = C.now(); // from the next 04:00 on, not right now
   C.settings.save();
   if (key === 'lang') C.useLang();
+  if (key === 'quietOn' && value && C.quiet) C.quiet.maybe();
   if (key === 'danger' && value && C.danger) C.danger.refresh();
   if (key === 'sleepOn' || key === 'memLimit') C.tidy();
   S.pageKey = '';

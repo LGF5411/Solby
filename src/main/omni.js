@@ -73,15 +73,20 @@ let hintSeq = 0;
 // "you" → youtube.com: a site opened often, whose address has a part that starts with the word.
 function familiar(w) {
   if (w.length < 2) return null;
+  // Days, not clicks: one visit, however busy the page is, must not take over what Enter opens.
   const by = new Map();
   for (const x of C.hist.by.values()) {
     const m = /^(https?:\/\/)([^/?#]+)/i.exec(x.u);
-    if (!m) continue;
-    const labels = m[2].toLowerCase().replace(/^www\./, '').split('.');
-    if (!labels.slice(0, -1).some((l) => l.startsWith(w))) continue;
+    const days = x.k === undefined ? Math.min(x.v, 3) : x.k;
+    if (!m || !days || !m[2].toLowerCase().includes(w)) continue;
+    const host = m[2].toLowerCase().replace(/:\d+$/, '');
+    const own = tldts.parse(host).domainWithoutSuffix || '';
+    if (!own.startsWith(w) && !host.replace(/^www\./, '').split('.')[0].startsWith(w)) continue;
     const k = m[1] + m[2];
-    const s = by.get(k) || { v: 0, x };
-    s.v += x.v;
+    const s = by.get(k) || { most: 0, on: new Set(), x };
+    s.most = Math.max(s.most, days);
+    s.on.add(Math.floor(x.l / 86400000));
+    s.v = s.most + s.on.size;
     if (x.v >= s.x.v) s.x = x;
     by.set(k, s);
   }
@@ -107,7 +112,7 @@ function suggest(text) {
   const sum = calc(q);
   const place = words.length === 1 && (!typed || typed.search) ? familiar(words[0]) : null;
   if (place) add(place);
-  if (typed && !typed.search) add({ kind: 'url', title: q, url: typed.url, sub: C.t('Open this address'), icon: 'i-globe', tag: '' });
+  if (typed && !typed.search) add({ kind: 'url', title: q, url: typed.url, typed: !!typed.typed, sub: C.t('Open this address'), icon: 'i-globe', tag: '' });
   else add({ kind: 'search', title: q, url: 'search:' + q, q, sub: C.t('Search {engine}', { engine: engine().name }), icon: 'i-search', tag: '' });
   if (sum !== null) add({ kind: 'copy', title: '= ' + sum, text: sum, url: 'calc:' + q, sub: '', icon: 'i-check', tag: C.t('Copy') });
   if (words[0].length > 1) {
@@ -163,6 +168,7 @@ function addHints(q, list) {
 }
 
 function input(text) {
+  if (S.pop && S.pop.kind === 'find') C.stopFind();
   const items = suggest(text);
   if (!items.length) { if (S.pop && S.pop.kind === 'suggest') C.closePop(); return; }
   S.pop = { kind: 'suggest', mode: 'float', key: 'suggest', anchor: null, data: { items, hi: String(text).trim() ? 0 : -1, text } };
@@ -186,7 +192,7 @@ function enter(text, how) {
   if (pop && pop.data.items[pop.data.hi] && (pop.data.moved || pop.data.text === text)) return pick(pop.data.items[pop.data.hi], how);
   const r = resolveInput(text);
   S.pop = null;
-  if (r) open(r.url, how, r.typed);
+  if (r) open(r.url, how, r.typed); else C.focusPage();
   C.broadcast();
   return undefined;
 }
@@ -194,11 +200,12 @@ function enter(text, how) {
 function pick(item, how) {
   if (!item) return;
   S.pop = null;
+  if (item.kind === 'copy' || item.kind === 'cmd') C.focusPage();
   if (item.kind === 'switch' && how !== 'tab') C.select(item.id);
   else if (item.kind === 'restore') C.restoreYesterday(item.id);
   else if (item.kind === 'copy') { require('electron').clipboard.writeText(item.text); C.toast(C.t('Copied: {text}', { text: item.text }), 'i-copy'); }
   else if (item.kind === 'cmd') { const c = COMMANDS.find((x) => x.id === item.id); if (c) c.run(); }
-  else open(item.kind === 'search' ? engine().url + encodeURIComponent(item.q) : item.url, how, item.kind === 'url');
+  else open(item.kind === 'search' ? engine().url + encodeURIComponent(item.q) : item.url, how, item.typed);
   C.broadcast();
 }
 
@@ -206,9 +213,8 @@ function pick(item, how) {
 function open(url, how, typed) {
   const t = C.activeTab();
   if (/^solby:/i.test(url) && !/^solby:\/\/(today|settings|history|favourites)\b/i.test(url)) return;
-  if (typed) S.typedHost = C.hostOf(url); // typed without http://: if https doesn't answer, http may (see session.js)
-  if (!t || how === 'tab' || (t.pinned && C.hostOf(url) !== C.hostOf(t.url))) { C.addTab({ url }, { after: t || undefined }); return; }
-  C.go(t, url);
+  if (!t || how === 'tab' || (t.pinned && C.hostOf(url) !== C.hostOf(t.url))) { C.addTab({ url, typed }, { after: t || undefined }); return; }
+  C.go(t, url, typed);
   C.focusPage();
 }
 

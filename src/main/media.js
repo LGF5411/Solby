@@ -29,9 +29,7 @@ function setVolume(t, o) {
   t.vol = vol;
   t.clear = clear;
   t.volHost = host;
-  if (keep && host && !t.private) C.settings.data.sites[host] = { vol, clear };
-  else delete C.settings.data.sites[host];
-  C.settings.save();
+  if (!t.private) { if (keep && host) C.settings.data.sites[host] = { vol, clear }; else delete C.settings.data.sites[host]; C.settings.save(); }
   applyVolume(t);
   C.broadcast();
 }
@@ -40,19 +38,30 @@ const toggleMute = (t) => setVolume(t, { vol: C.volOf(t).vol === 0 ? t.volBefore
 
 // ---------- what is playing ----------
 function setupMedia() {
-  ipcMain.handle('vol:get', (e) => { const t = C.byWc.get(e.sender.id); if (!t) return null; const v = C.volOf(t); return { gain: v.vol / 100, clear: v.clear }; });
+  // Also tells the page's preload which questions the person has answered with "Block" here.
+  ipcMain.handle('vol:get', (e) => { const t = C.byWc.get(e.sender.id); if (!t) return null; const v = C.volOf(t); return { gain: v.vol / 100, clear: v.clear, no: C.blockedKinds(t, e.senderFrame ? e.senderFrame.url : '') }; });
   ipcMain.on('vol:limited', (e) => { const t = C.byWc.get(e.sender.id); if (t && !t.limited) { t.limited = true; C.broadcast(); } });
   // The page's players report through Solby's own preload; one entry per frame.
   ipcMain.on('media:state', (e, m) => {
     const t = C.byWc.get(e.sender.id);
     if (!t || !e.senderFrame || !m || typeof m !== 'object') return;
     const key = e.senderFrame.processId + ':' + e.senderFrame.routingId;
+    const was = t.media[key];
+    if (was && was.playing && !m.playing) t.seen = C.now(); // paused just now: not a forgotten tab
     if (!m.has) delete t.media[key];
     else t.media[key] = { playing: !!m.playing, video: !!m.video, pip: !!m.pip };
     C.broadcast();
   });
-  ipcMain.on('page:touch', (e) => { const t = C.byWc.get(e.sender.id); if (t) t.touch = C.now(); });
-  ipcMain.on('page:dirty', (e) => { const t = C.byWc.get(e.sender.id); if (t) t.dirty = true; });
+  ipcMain.on('page:touch', (e) => { const t = C.byWc.get(e.sender.id); if (t) t.touch = C.now(); const p = C.popups.get(e.sender.id); if (p) p.touch(); });
+  // Each frame says whether it holds unfinished text.
+  ipcMain.on('page:dirty', (e, yes) => {
+    const t = C.byWc.get(e.sender.id);
+    if (!t || !e.senderFrame) return;
+    t.typedIn = t.typedIn || new Set();
+    const key = e.senderFrame.processId + ':' + e.senderFrame.routingId;
+    if (yes) t.typedIn.add(key); else t.typedIn.delete(key);
+    t.dirty = t.typedIn.size > 0;
+  });
 }
 
 function framesOf(t, want) {
@@ -85,7 +94,8 @@ async function playPause(t) {
 // Leaving a tab with a playing video: in spaces that ask for it, the video comes along in a small window.
 function leaving(t) {
   const D = C.settings.data;
-  if (!D.spaces[D.space].pip || t.audible !== true) return;
+  // The manners of the place the video is in, not of the one the person goes to.
+  if (!D.spaces[t.pinned ? S.fromSpace || D.space : t.space].pip || t.audible !== true) return;
   if (!Object.values(t.media).some((m) => m.playing && m.video)) return;
   pip(t, true).then((r) => { if (r === 'on') t.autoPip = true; });
 }

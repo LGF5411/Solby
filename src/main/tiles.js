@@ -46,7 +46,8 @@ function top(items, opts) {
     if (!/^https?:$/.test(u.protocol) || hidden.includes(u.origin)) continue;
     if (/^accounts\.google\./.test(u.hostname)) continue; // sign-in pages are not places to return to
     if (/\/search$/.test(u.pathname) && u.searchParams.has('q')) continue; // search results
-    const visits = own ? (x.s && x.s[own]) || 0 : x.v || 1;
+    const days0 = x.k === undefined ? Math.min(x.v || 1, 3) : x.k; // pages that only changed their own address don't count
+    const visits = !days0 ? 0 : own ? (x.s && x.s[own]) || 0 : Math.min(x.v || 1, days0 * 5);
     if (!visits) continue;
     const days = Math.max(0, (now - (x.l || 0)) / 86400000);
     const w = visits * (days < 1 ? 1 : days < 7 ? 0.7 : days < 30 ? 0.4 : 0.15);

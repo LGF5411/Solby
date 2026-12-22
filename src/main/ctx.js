@@ -24,9 +24,11 @@ const C = {
     pop: null, perms: [], downloads: [], toast: null, summary: null, find: null, quitAsk: false,
     match: { on: false }, fullscreen: false, f11: false,
     layerKey: '', overlayOn: false, overlayReady: false,
-    account: null, update: { phase: 'idle', version: '' }, httpOk: new Set(), certOk: new Map(), notes: {}
+    account: null, update: { phase: 'idle', version: '' }, httpOk: new Set(), certOk: new Map(), notes: {}, nice: new Map(), fromSpace: '',
+    priv: { allow: [], pops: [], support: [], perms: {}, cards: {} } // what private tabs decided; never written down
   },
   byWc: new Map(), // webContents id → tab
+  popups: new Map(), // webContents id of a pop-up window → { tab it came from, touch() }
 
   now: () => Date.now(),
   tabById: (id) => C.S.tabs.find((t) => t.id === id) || null,
@@ -37,6 +39,8 @@ const C = {
   siteOf: (u) => { const h = C.hostOf(u); return h ? tldts.getDomain(h) || h : ''; },
   alive: (w) => !!w && !w.isDestroyed(),
   wcOf: (t) => { const w = t && t.view && t.view.webContents; return w && !w.isDestroyed() ? w : null; }, // null once a page closed itself
+  // Lists the person fills by saying "open anyway" and the like: private tabs keep their own, in memory.
+  listOf: (t, key) => (t && t.private ? { allowHosts: C.S.priv.allow, popHosts: C.S.priv.pops, support: C.S.priv.support }[key] : C.settings.data[key]),
   debounce(fn, ms) { let h = null; return (...a) => { clearTimeout(h); h = setTimeout(() => fn(...a), ms); }; },
   smallIcon: (f) => (f && f.length < 2048 ? f : null),
   // Icons drawn by a page can be huge data: addresses; everything on screen gets a 32 px copy.

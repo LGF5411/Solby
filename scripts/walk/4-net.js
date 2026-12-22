@@ -9,7 +9,10 @@ const { execFileSync } = require('child_process');
 
 module.exports = async ({ C, S, app, step, ok, until, page, shell, wait }) => {
   const dir = app.getPath('userData');
+  const got = [];
   const say = (title) => (q, r) => {
+    if (/^accounts\./.test(q.headers.host)) { got.push([q.method, q.headers['user-agent']]); r.setHeader('content-type', 'text/html'); r.end('<title>accounts ' + q.method + '</title><script>document.title += " " + (navigator.userAgent === ' + JSON.stringify(q.headers['user-agent']) + ' ? "same name" : "two names")</script>'); return; }
+    if (/^nas\./.test(q.headers.host) && q.headers.authorization !== 'Basic ' + Buffer.from('me:secret').toString('base64')) { r.writeHead(401, { 'WWW-Authenticate': 'Basic realm="Disk"' }); r.end('no'); return; }
     if (/^loop\./.test(q.headers.host) && q.socket.encrypted) { r.writeHead(301, { Location: 'http://' + q.headers.host + q.url }); r.end(); return; }
     r.setHeader('content-type', 'text/html');
     r.end('<title>' + title + ' ' + q.headers.host + '</title><p>' + title);
@@ -56,6 +59,30 @@ module.exports = async ({ C, S, app, step, ok, until, page, shell, wait }) => {
     C.go(t(), 'https://old.solby-test.com/secret');
     await wait(300);
     ok(await until(() => t().error || t().title.startsWith('plain')), 'the page answers');
+  }, 0);
+
+  await step('n05-signin', async () => {
+    S.httpOk.add('accounts.solby-test.com');
+    S.httpOk.add('work.solby-test.com');
+    C.go(t(), 'http://work.solby-test.com/');
+    await until(() => t().title.startsWith('plain work'));
+    await page('location.href="http://accounts.solby-test.com/start"').catch(() => {});
+    ok(await until(() => t().title === 'accounts GET same name'), 'a link into the sign-in page starts under the sign-in name', [t().title, got]);
+    ok(/ Chrome Safari/.test(got[0][1]) && !t().error, 'which has no version in it', got);
+    C.go(t(), 'http://work.solby-test.com/');
+    await until(() => t().title.startsWith('plain work'));
+    await page('const f=document.createElement("form");f.method="post";f.action="http://accounts.solby-test.com/saml";document.body.append(f);f.submit()').catch(() => {});
+    ok(await until(() => t().title.startsWith('accounts POST')), 'a company sign-in keeps its posted answer', [t().title, got]);
+  }, 0);
+
+  await step('n06-login', async () => {
+    S.httpOk.add('nas.solby-test.com');
+    C.go(t(), 'http://nas.solby-test.com/');
+    ok(await until(() => S.perms.some((p) => p.kind === 'auth')), 'a device that wants a password gets a card');
+    const p = S.perms.find((x) => x.kind === 'auth');
+    ok(p.auth.host === 'nas.solby-test.com' && p.auth.open, 'with its name and a word about the open line', p.auth);
+    C.answerPerm({ id: p.id, allow: true, name: 'me', pass: 'secret' });
+    ok(await until(() => t().title === 'plain nas.solby-test.com'), 'and opens with the right one', t().title);
   }, 0);
 
   await step('n04-guard-redirect', async () => {

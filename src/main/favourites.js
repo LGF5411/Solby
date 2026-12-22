@@ -23,8 +23,18 @@ class Favourites {
   }
 
   get items() { return this.store.data.items; }
-  get(id) { return this.items.find((x) => x.id === id) || null; }
-  find(url) { return this.items.find((x) => x.u === url) || null; }
+  // Every state change of the browser asks "is this page a favourite?", so both questions are answered from maps.
+  maps() {
+    if (!this.known || this.known.of !== this.items || this.known.n !== this.items.length) {
+      const k = { of: this.items, n: this.items.length, id: new Map(), url: new Map() };
+      for (const x of this.items) { k.id.set(x.id, x); if (x.u && !k.url.has(x.u)) k.url.set(x.u, x); }
+      this.known = k;
+    }
+    return this.known;
+  }
+
+  get(id) { return this.maps().id.get(id) || null; }
+  find(url) { return this.maps().url.get(url) || null; }
   children(p) { return this.items.filter((x) => x.p === p); }
   folders() { return this.items.filter((x) => !x.u); }
 
@@ -44,7 +54,11 @@ class Favourites {
     const p = o.p && this.get(o.p) && !this.get(o.p).u ? o.p : 0;
     const x = { id: ++this.store.data.next, p, t: cut(o.t, 300) || cut(o.u, 300) || 'Folder', at: o.at || Date.now() };
     if (o.u) { x.u = o.u; if (o.f && String(o.f).length < 2048) x.f = o.f; }
+    const k = this.maps();
     this.items.push(x);
+    k.n++;
+    k.id.set(x.id, x);
+    if (x.u && !k.url.has(x.u)) k.url.set(x.u, x);
     this.store.save();
     return x;
   }
@@ -53,7 +67,7 @@ class Favourites {
     const x = this.get(id);
     if (!x) return false;
     if (o.t !== undefined && cut(o.t, 300)) x.t = cut(o.t, 300);
-    if (o.u !== undefined && x.u && okUrl(o.u) && o.u !== x.u) { x.u = o.u; delete x.f; }
+    if (o.u !== undefined && x.u && okUrl(o.u) && o.u !== x.u) { x.u = o.u; delete x.f; this.known = null; }
     if (o.p !== undefined) this.move(id, o.p);
     this.store.save();
     return true;

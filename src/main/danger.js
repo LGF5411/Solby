@@ -46,35 +46,46 @@ class Danger {
   constructor(o) {
     this.o = o;
     this.lists = {};
+    this.age = {};
     this.updatedAt = 0;
   }
 
   file(id) { return path.join(this.o.dir, 'danger-' + id + '.bin'); }
 
+  // Each list has its own age: one that failed is asked for again soon, whatever the others did.
   load() {
+    this.age = {};
     for (const l of LISTS) {
       try {
         const buf = fs.readFileSync(this.file(l.id));
         this.lists[l.id] = new BigUint64Array(buf.buffer.slice(buf.byteOffset, buf.byteOffset + (buf.length & ~7)));
-        this.updatedAt = Math.max(this.updatedAt, fs.statSync(this.file(l.id)).mtimeMs);
+        this.age[l.id] = fs.statSync(this.file(l.id)).mtimeMs;
+        this.updatedAt = Math.max(this.updatedAt, this.age[l.id]);
       } catch (e) { /* first start */ }
     }
   }
 
   install() {
     this.load();
-    setTimeout(() => this.refresh(), this.size() ? 90000 : 2000);
+    this.later(this.size() ? 90000 : 2000);
     setInterval(() => this.refresh(), 3600000);
   }
 
+  later(ms) { clearTimeout(this.again); this.again = setTimeout(() => this.refresh(), ms); }
+
   // Downloaded and sorted in another process; a list that failed keeps its old file.
   async refresh() {
-    if (this.working || !this.o.isOn() || Date.now() - this.updatedAt < FRESH || (this.size() && this.o.busy())) return;
+    clearTimeout(this.again);
+    const old = LISTS.filter((l) => Date.now() - (this.age[l.id] || 0) > FRESH);
+    if (this.working || !this.o.isOn() || !old.length) return;
+    if (this.size() && this.o.busy()) { this.later(600000); return; }
     this.working = true;
-    const ok = await run({ job: 'danger', lists: LISTS.map((l) => ({ id: l.id, url: l.url, file: this.file(l.id), had: this.lists[l.id] ? this.lists[l.id].length : 0 })) });
+    await run({ job: 'danger', lists: old.map((l) => ({ id: l.id, url: l.url, file: this.file(l.id), had: this.lists[l.id] ? this.lists[l.id].length : 0 })) });
     this.working = false;
-    if (!ok) return;
     this.load();
+    const missing = LISTS.some((l) => !this.age[l.id]);
+    this.fails = missing ? (this.fails || 0) + 1 : 0;
+    if (missing) this.later(Math.min(60, 2 ** this.fails) * 60000); // 2, 4, 8… minutes
     if (this.o.onReady) this.o.onReady();
   }
 

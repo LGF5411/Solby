@@ -1,0 +1,102 @@
+'use strict';
+// Defects found by the review of 0.2: each of them has to stay fixed.
+module.exports = async ({ C, S, base, step, ok, until, shell, page, wait }) => {
+  const open = async (p, title, o) => { const t = C.addTab(Object.assign({ url: base + p }, o)); await until(() => !t.loading && t.title === title); return t; };
+  const click = async (sel, t, button) => {
+    const p = await page('(()=>{const r=document.querySelector(' + JSON.stringify(sel) + ').getBoundingClientRect();return {x:Math.round(r.left+8),y:Math.round(r.top+r.height/2)}})()', t);
+    for (const type of ['mouseDown', 'mouseUp']) t.view.webContents.sendInputEvent({ type, x: p.x, y: p.y, button: button || 'left', clickCount: 1 });
+  };
+  const gone = (t) => !S.tabs.includes(t);
+
+  await step('r01-children', async () => {
+    const a = await open('/', 'Tallinn winter notes');
+    const n = S.tabs.length;
+    await click('#l', a, 'middle');
+    ok(await until(() => S.tabs.length === n + 1), 'a middle click opens a tab in the background');
+    const kid = S.tabs.find((t) => t.opener === a.id);
+    ok(await until(() => kid.title === 'Second page') && C.activeTab() === a, 'which loads there');
+    C.closeTab(a.id);
+    await wait(300);
+    ok(!gone(kid) && C.wcOf(kid), 'closing the page it came from leaves it alone');
+  }, 0);
+
+  await step('r02-fake-address', async () => {
+    const a = await open('/', 'Tallinn winter notes');
+    await page('document.body.insertAdjacentHTML("afterbegin","<button id=b style=height:60px>x</button>");document.getElementById("b").onclick=()=>{const w=window.open("https://hang.solby.invalid/bank");w.document.write("<title>Bank</title><h1>Log in</h1>");w.location="solby://settings/"};1', a);
+    await click('#b', a);
+    ok(await until(() => C.activeTab() !== a), 'a page opens a window and writes into it');
+    await wait(700);
+    const bar = await shell('({text:document.getElementById("show").innerText,icon:document.getElementById("siteicon").getAttribute("href")})');
+    ok(!/hang\.solby/.test(bar.text) && bar.icon !== '#i-lock', 'the bar does not lend it somebody else\'s address', bar);
+    ok(!(C.activeTab().view.webContents.getURL() || '').startsWith('solby:'), 'and it cannot walk into the settings', C.activeTab().view.webContents.getURL());
+    C.closeTab(C.activeTab().id, true);
+  }, 0);
+
+  await step('r03-one-click-one-window', async () => {
+    const a = await open('/', 'Tallinn winter notes');
+    await page('document.body.insertAdjacentHTML("afterbegin","<button id=b style=height:60px>x</button>");document.getElementById("b").onclick=()=>{for(let i=0;i<4;i++)window.open("/two?"+i)};1', a);
+    const n = S.tabs.length;
+    await click('#b', a);
+    await until(() => a.popups && a.popups.length === 3);
+    ok(S.tabs.length === n + 1 && a.popups.length === 3, 'one click opens one window, the rest wait', [S.tabs.length - n, a.popups]);
+  }, 0);
+
+  await step('r04-typed-text', async () => {
+    const t = await open('/unload', 'Unload');
+    await click('#i', t);
+    t.view.webContents.sendInputEvent({ type: 'char', keyCode: 'a' });
+    ok(await until(() => t.dirty), 'text is typed');
+    const { dialog } = require('electron');
+    const real = dialog.showMessageBoxSync;
+    let asked = 0;
+    dialog.showMessageBoxSync = () => { asked++; return 1; };
+    C.closeTab(t.id);
+    ok(await until(() => asked === 1) && !gone(t), 'closing asks, and "Stay" keeps the tab', asked);
+    await wait(200);
+    ok(!(await C.mayQuit()) && !gone(t) && S.ready, 'closing Solby asks too');
+    dialog.showMessageBoxSync = () => { asked++; return 0; };
+    C.closeTab(t.id);
+    ok(await until(() => gone(t)), '"Leave" closes it');
+    dialog.showMessageBoxSync = real;
+  }, 0);
+
+  await step('r05-split', async () => {
+    const a = await open('/', 'Tallinn winter notes');
+    const b = await open('/two', 'Second page');
+    C.split(a.id);
+    ok(C.splitPair() && a.view.getBounds().width < S.sheet.w / 2 + 1, 'two pages share the sheet');
+    C.closeTab(a.id);
+    ok(Math.abs(b.view.getBounds().width - S.sheet.w) < 2, 'when one closes the other takes all of it', [b.view.getBounds(), S.sheet]);
+  }, 0);
+
+  await step('r06-history-weight', async () => {
+    const t = await open('/two', 'Second page');
+    await page('for(let i=0;i<60;i++)history.pushState(i,"","/two?n="+i)', t);
+    await wait(3600);
+    const rows = [...C.hist.by.values()].filter((x) => /two\?n=/.test(x.u));
+    ok(rows.length === 1 && rows[0].v === 1 && !rows[0].k, 'a page that changes its address by itself leaves one line and gains no weight', rows.slice(0, 3));
+  }, 0);
+
+  await step('r07-rights', async () => {
+    const t = await open('/two', 'Second page');
+    ok(await page('Notification.permission', t) === 'default', 'a site that was never asked about does not think it is blocked');
+    ok(await page('navigator.permissions.query({name:"camera"}).then(s=>s.state)', t) === 'prompt', 'the same for the camera');
+    C.settings.data.perms[base + '|notify'] = 'block';
+    t.view.webContents.reload();
+    await wait(200);
+    ok(await until(() => page('Notification.permission', t).then((x) => x === 'denied')), 'a blocked one knows that it is');
+  }, 0);
+
+  await step('r08-names', async () => {
+    const t = await open('/two', 'Second page');
+    t.view.webContents.loadURL(base.replace('http://', 'http://www.paypal.com&id=1:x@') + '/long').catch(() => {});
+    ok(await until(() => /very long/.test(t.title)), 'an address with a name in front opens');
+    ok(await until(() => shell('document.getElementById("show").innerText').then((x) => x.replace(/\s/g, '').startsWith('http://localhost'))), 'but the bar shows only where it leads', await shell('document.getElementById("show").innerText'));
+  }, 0);
+
+  await step('r09-frame-crash', async () => {
+    C.win.webContents.forcefullyCrashRenderer();
+    await wait(600);
+    ok(await until(() => shell('document.querySelectorAll(".tab").length > 0'), 8000), 'if the frame\'s process dies, the frame comes back');
+  }, 0);
+};

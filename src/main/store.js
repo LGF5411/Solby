@@ -73,14 +73,20 @@ class History extends JsonFile {
   write() { this.data.items = [...this.by.values()].reverse(); super.write(); }
   rows() { return [...this.by.values()].reverse(); }
 
-  visit(url, title, space) {
+  // v: visits, k: on how many different days the page was really loaded. inPage: the page changed its address by itself,
+  // which a script can do a thousand times, so it never adds weight.
+  visit(url, title, space, inPage) {
     if (!/^https?:/i.test(url)) return;
     const row = this.by.get(url) || { u: url, t: '', v: 0 };
     this.by.delete(url);
-    row.v += 1;
+    if (inPage) row.v = row.v || 1;
+    else {
+      row.v += 1;
+      if (!row.k || new Date(row.l || 0).toDateString() !== new Date().toDateString()) row.k = (row.k || 0) + 1;
+    }
     row.l = Date.now();
     if (title) row.t = title;
-    if (space && space !== 'home') { row.s = row.s || {}; row.s[space] = (row.s[space] || 0) + 1; }
+    if (space && space !== 'home' && !inPage) { row.s = row.s || {}; row.s[space] = (row.s[space] || 0) + 1; }
     this.by.set(url, row);
     while (this.by.size > KEEP) this.by.delete(this.by.keys().next().value);
     this.save();
@@ -97,7 +103,7 @@ class History extends JsonFile {
   }
 
   known(host, before) {
-    for (const x of this.by.values()) { if ((x.l || 0) < before || x.v > 3) { try { if (new URL(x.u).hostname === host) return true; } catch (e) { /* skip */ } } }
+    for (const x of this.by.values()) { if ((x.l || 0) < before || x.k > 1) { try { if (new URL(x.u).hostname === host) return true; } catch (e) { /* skip */ } } }
     return false;
   }
 

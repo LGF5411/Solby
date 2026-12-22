@@ -202,7 +202,11 @@
     if (!m) return '<span>' + esc(x.url) + '</span>';
     let rest = m[3] === '/' ? '' : m[3];
     try { rest = decodeURI(rest); } catch (e) { /* leave it encoded */ }
-    return (m[1].toLowerCase() === 'http://' ? '<span>http://</span>' : '') + '<b>' + esc(m[2]) + '</b><span>' + esc(rest.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069\u0000-\u001f]/g, '')) + '</span>';
+    // The part that says whose site it is stands out and never leaves the bar: a long name is cut on its left.
+    const port = (/:\d+$/.exec(m[2]) || [''])[0];
+    const host = m[2].slice(0, m[2].length - port.length);
+    const own = x.site && host.endsWith(x.site) ? x.site : host;
+    return (m[1].toLowerCase() === 'http://' ? '<span class="fix">http://</span>' : '') + '<span class="sub"><i>' + esc(host.slice(0, host.length - own.length)) + '</i></span><b>' + esc(own + port) + '</b><span class="rest">' + esc(rest.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069\u0000-\u001f]/g, '')) + '</span>';
   }
 
   function drawAddress(x) {

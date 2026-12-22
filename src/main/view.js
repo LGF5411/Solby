@@ -41,6 +41,8 @@ function createWindow() {
   win.loadURL('solby://assets/shell.html');
   win.once('ready-to-show', () => win.show());
   win.webContents.on('did-finish-load', () => { sent = {}; broadcast(); const t = C.activeTab(); if (t && t.url === C.HOME) focusOmni(); });
+  // The frame's own process died (out of memory): bring it back; the pages were not touched.
+  win.webContents.on('render-process-gone', (_e, d) => { if (d.reason !== 'clean-exit' && !S.ending) setTimeout(() => { if (C.alive(win)) win.loadURL('solby://assets/shell.html'); }, 200); });
   win.webContents.on('context-menu', (_e, p) => C.fieldMenu(p, win.webContents));
   lockDown(win.webContents);
   win.webContents.on('before-input-event', (e, i) => { if (C.handleKey(i, 'shell')) e.preventDefault(); });
@@ -57,7 +59,7 @@ function createWindow() {
   win.on('leave-full-screen', () => { S.f11 = false; if (S.fullscreen) { S.fullscreen = false; exitPageFullscreen(); attach(); broadcast(); relayoutShell(); } });
   win.on('focus', () => { broadcast(); const t = C.activeTab(); if (t && t.slept) C.wake(t); });
   win.on('blur', () => { if (S.pop && S.pop.kind === 'ctx') closePop(); broadcast(); });
-  win.on('close', (e) => { if (C.askBeforeQuit && C.askBeforeQuit()) e.preventDefault(); });
+  win.on('close', (e) => { if (C.askBeforeQuit()) e.preventDefault(); });
   win.on('session-end', () => C.flushStores()); // Windows is shutting down and won't wait
   win.on('closed', () => { S.ending = true; C.win = null; S.tabs.forEach((t) => C.destroyView(t)); BrowserWindow.getAllWindows().forEach((w2) => w2.destroy()); });
 
@@ -66,6 +68,14 @@ function createWindow() {
   overlay.setBackgroundColor('#00000000');
   overlay.webContents.loadURL('solby://assets/overlay.html');
   lockDown(overlay.webContents);
+  overlay.webContents.on('render-process-gone', (_e, d) => {
+    if (d.reason === 'clean-exit' || S.ending) return;
+    overlayDetach();
+    S.pop = null;
+    S.overlayReady = false;
+    S.layerKey = '';
+    setTimeout(() => { if (!overlay.webContents.isDestroyed()) overlay.webContents.loadURL('solby://assets/overlay.html'); }, 200);
+  });
   overlay.webContents.on('context-menu', (_e, p) => C.fieldMenu(p, overlay.webContents));
   overlay.webContents.on('before-input-event', (e, i) => { if (C.handleKey(i, 'overlay')) e.preventDefault(); });
   overlay.webContents.on('did-finish-load', () => { S.overlayReady = true; S.layerKey = ''; sent = {}; broadcast(); });
@@ -167,7 +177,7 @@ function computeLayer() {
   const t = C.activeTab();
   const perm = t && S.perms.find((p) => p.tabId === t.id);
   if (S.pop && (!S.fullscreen || S.pop.kind === 'find')) return S.pop;
-  if (perm) { const k = { screen: 'share', cert: 'cert' }[perm.kind] || 'perm'; return { kind: k, mode: 'float', key: k + perm.id }; }
+  if (perm) { const k = { screen: 'share', cert: 'cert', auth: 'login' }[perm.kind] || 'perm'; return { kind: k, mode: 'float', key: k + perm.id }; }
   if (t && t.blocked) return { kind: 'guard', mode: 'float', key: 'guard' + t.id + t.blocked.host };
   const ask = S.downloads.find((d) => d.state === 'asking');
   if (ask) return { kind: 'dlask', mode: 'float', key: 'dlask' + ask.id, data: { id: ask.id } };
@@ -275,8 +285,9 @@ function flush() {
   if (pageKey !== S.pageKey) { S.pageKey = pageKey; refreshPages(); }
 }
 
+// Only the pages in view; the others ask for themselves when they are shown.
 function refreshPages() {
-  S.tabs.forEach((t) => { const wc = C.wcOf(t); if (wc && C.isInternal(wc.getURL())) wc.send('solby:refresh'); });
+  (C.splitPair() || [C.activeTab()]).forEach((t) => { const wc = C.wcOf(t); if (wc && C.isInternal(wc.getURL())) wc.send('solby:refresh'); });
 }
 
 function volOf(t) {
@@ -298,9 +309,17 @@ function sky(n) {
   };
 }
 
+// Without the name and password some addresses carry: https://paypal.com@evil.com is evil.com.
+function plainUrl(u) {
+  if (!/^https?:\/\/[^/?#]*@/i.test(u)) return u;
+  try { const x = new URL(u); x.username = ''; x.password = ''; return x.href; } catch (e) { return u; }
+}
+
 function pub(t, n) {
   // While a new address is only on its way, the bar shows it without a lock: the old page is still on screen.
-  const u = t.want || t.url || '';
+  // A window that another page opened and has not loaded anything yet may already be painted by that page.
+  const wc = C.wcOf(t);
+  const u = plainUrl(t.given && !t.came && wc ? wc.getURL() || 'about:blank' : t.want || t.url || '');
   const internal = C.isInternal(u) && !t.blocked && !t.error;
   const v = volOf(t);
   const m = t.media && Object.values(t.media);
@@ -311,9 +330,9 @@ function pub(t, n) {
     media: m && m.length ? { on: m.some((x) => x.playing), video: m.some((x) => x.video), pip: m.some((x) => x.pip) } : null,
     fading: !t.pinned && !t.audible && t.id !== S.active && n - t.seen >= C.FADE, asleep: !!(t.slept || (!t.view && t.parked)),
     blocked: t.blocked || null, error: t.error ? { code: String(t.error.code), desc: t.error.desc } : null,
-    coming: !!t.want, secure: (/^https:/i.test(u) && !t.badCert) || internal, stopped: t.popups ? t.popups.length : 0, odd: !!t.odd, badCert: !!t.badCert, local: /^file:/i.test(u), internal, ads: t.ads, trk: t.trk,
+    site: C.siteOf(u), coming: !!t.want || (!!t.given && !t.came), secure: (/^https:/i.test(u) && !t.badCert) || internal, stopped: t.popups ? t.popups.length : 0, odd: !!t.odd, badCert: !!t.badCert, local: /^file:/i.test(u), internal, ads: t.ads, trk: t.trk,
     canBack: !!t.canBack, canFwd: !!t.canFwd, lobby: C.hostOf(u) === C.LOBBY_HOST,
-    supported: C.settings.data.support.includes(C.siteOf(u)), zoom: t.zoom || 100, fav: !internal && !!C.favs.find(u)
+    supported: C.listOf(t, 'support').includes(C.siteOf(u)), zoom: t.zoom || 100, fav: !internal && !!C.favs.find(u)
   };
 }
 
@@ -341,7 +360,7 @@ function snapshot() {
     quiet: { on: D.quietOn, ready: !!(C.quiet && C.quiet.blocker), updatedAt: C.quiet ? C.quiet.updatedAt : 0, ads: day.ads, trk: day.trk },
     match: { on: S.match.on, auto: D.matchAuto, slept: (S.match.slept || []).length, freed: Math.round((S.match.freed || 0) / 1024), watch: !!(C.games && C.games.query) },
     summary: S.summary, downloads: S.downloads.slice(0, 30).map(pubDl),
-    perm: perm ? { id: perm.id, origin: perm.origin, host: C.hostOf(perm.origin), kind: perm.kind, external: perm.external || '', shots: perm.shots || null, certs: perm.certs || null } : null,
+    perm: perm ? { id: perm.id, origin: perm.origin, host: C.hostOf(perm.origin), kind: perm.kind, external: perm.external || '', auth: perm.auth || null, shots: perm.shots || null, certs: perm.certs || null } : null,
     sitePerms: t ? sitePerms(t) : [],
     toast: S.toast, find: S.find ? { text: S.find.text, at: S.find.at || 0, of: S.find.of || 0 } : null,
     update: S.update,
@@ -353,7 +372,7 @@ function snapshot() {
 function sitePerms(t) {
   const o = C.originOf(t.url);
   if (!o) return [];
-  const P = C.settings.data.perms;
+  const P = t.private ? S.priv.perms : C.settings.data.perms;
   return Object.keys(P).filter((k) => k.startsWith(o + '|')).map((k) => ({ kind: k.slice(o.length + 1), value: P[k] }));
 }
 

@@ -216,11 +216,11 @@ const RISKY = new Set(['exe', 'msi', 'msix', 'msixbundle', 'appx', 'appxbundle',
 // Ordinary installers and programs; everything else in RISKY is a script or a shortcut that people rarely mean to run.
 const PROGRAMS = new Set(['exe', 'msi', 'msix', 'msixbundle', 'appx', 'appxbundle', 'iso', 'img']);
 function risky(name) {
-  const parts = String(name || '').toLowerCase().split('.');
+  const parts = String(name || '').toLowerCase().split('.').map((x) => x.trim());
   if (parts.length < 2) return null;
   const ext = parts[parts.length - 1];
   if (!RISKY.has(ext)) return null;
-  const disguised = parts.length > 2 && /^(jpe?g|png|gif|webp|pdf|docx?|xlsx?|pptx?|txt|mp[34]|mkv|avi|zip|rar)$/.test(parts[parts.length - 2]);
+  const disguised = parts.length > 2 && /^(jpe?g|png|gif|webp|heic|avif|svg|bmp|tiff?|pdf|docx?|xlsx?|pptx?|odt|rtf|csv|txt|html?|mp[34]|m4[av]|mkv|avi|mov|webm|flac|wav|ogg|zip|rar|7z|tar|gz)$/.test(parts[parts.length - 2]);
   return { ext, disguised, script: !PROGRAMS.has(ext) };
 }
 

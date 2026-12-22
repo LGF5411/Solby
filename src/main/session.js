@@ -14,23 +14,24 @@ const PAGE_HOSTS = new Set(['today', 'blocked', 'error', 'settings', 'history', 
 // ---------- is this address safe to open? ----------
 // Full stop only for real danger: a known phishing or malware address, or a fake of a known brand.
 // In the calm level only the unmistakable fakes stop; the rest is a note in "About this site".
-function verdict(url) {
+function verdict(url, t) {
   if (!/^https?:/i.test(url || '')) return null;
   const D = C.settings.data;
   const host = C.hostOf(url);
-  if (D.allowHosts.includes(host)) return null;
-  const v = guard.check(url, D.allowHosts);
+  const allowed = C.listOf(t, 'allowHosts');
+  if (allowed.includes(host)) return null;
+  const v = guard.check(url, allowed);
   const listed = D.danger && C.danger ? C.danger.check(url) : null;
-  if (v && (listed || D.guard !== 'calm' || v.reason === 'lookalike')) return v; // it can say what is being faked and where the real one is
-  return listed ? { host, reason: 'listed', kind: listed, brand: '', real: '', marks: null, shown: host, suffix: '', realSuffix: '' } : null;
+  if (v && (listed || D.guard !== 'calm' || v.reason === 'lookalike')) return Object.assign({}, v, { listed: !!listed }); // it can say what is being faked and where the real one is
+  return listed ? { host, listed: true, reason: 'listed', kind: listed, brand: '', real: '', marks: null, shown: host, suffix: '', realSuffix: '' } : null;
 }
 
 // Link clicks and redirects: the check runs before the page is fetched.
 function guardFrame(d) {
-  const v = verdict(d.url);
-  if (!v) return false;
-  if (d.resourceType === 'subFrame') return v.reason === 'listed'; // a dangerous frame just stays empty
   const t = C.byWc.get(d.webContentsId);
+  const v = verdict(d.url, t);
+  if (!v) return false;
+  if (d.resourceType === 'subFrame') return v.listed; // a dangerous frame just stays empty
   setImmediate(() => {
     if (t) { C.block(t, d.url, v); return; }
     const wc = webContents.fromId(d.webContentsId);
@@ -70,13 +71,13 @@ function httpFallback(t, wc, code, url) {
   if (!/^https:/i.test(url)) return false;
   const host = C.hostOf(url);
   const auto = t.upgrade && t.upgrade.open && t.upgrade.host === host;
-  const typed = S.typedHost === host;
+  const typed = !!t.typed && C.hostOf(t.typed.url) === host && C.now() - t.typed.at < 30000;
   const refused = [-100, -101, -102, -107, -109, -113, -118, -7, -324, -310, -120].includes(code);
   if (!(refused && (auto || typed)) && !(auto && code <= -200 && code > -300)) return false;
   const next = auto ? t.upgrade.from : url.replace(/^https:/i, 'http:');
   t.upgrade = null;
   t.failedHttps = url;
-  S.typedHost = '';
+  t.typed = null;
   S.httpOk.add(host);
   setImmediate(() => C.go(t, next));
   return true;
@@ -99,22 +100,29 @@ function applySignin(wc, url) {
 function watchSignin(wc) {
   const underSigninName = () => wc.getUserAgent() !== C.UA;
   const restart = (e, url) => { e.preventDefault(); setImmediate(() => { if (C.alive(wc)) { applySignin(wc, url); wc.loadURL(url).catch(() => {}); } }); };
-  // Into the sign-in page: links there are plain GETs, so restart them under the sign-in name.
-  // Out of it to Google's own services (Gmail, YouTube): plain GETs too, restart them under the usual name.
+  // Into the sign-in page: see signinRequest below, where the method is known.
+  // Out of it to Google's own services (Gmail, YouTube): plain GETs, restart them under the usual name.
   // Out of it to any other site: a form may be posting the sign-in result (Sign in with Google), so let it go.
-  wc.on('will-navigate', (e) => {
-    if (e.defaultPrevented) return;
-    const into = signin.isSignin(e.url);
-    if (into ? !underSigninName() : underSigninName() && signin.isGoogleService(e.url)) restart(e, e.url);
-  });
-  // Redirects crossing the boundary (Gmail → sign-in, sign-in → Gmail) are GETs: restart them both ways.
-  wc.on('will-redirect', (e) => { if (e.isMainFrame && !e.defaultPrevented && signin.isSignin(e.url) !== underSigninName()) restart(e, e.url); });
+  wc.on('will-navigate', (e) => { if (!e.defaultPrevented && underSigninName() && !signin.isSignin(e.url) && signin.isGoogleService(e.url)) restart(e, e.url); });
+  wc.on('will-redirect', (e) => { if (e.isMainFrame && !e.defaultPrevented && underSigninName() && !signin.isSignin(e.url)) restart(e, e.url); });
   // Requests of the page follow the page that is shown.
   wc.on('did-navigate', (_e, url) => { if (signin.isSignin(url)) signinWc.set(wc.id, signinMode()); else signinWc.delete(wc.id); });
   // A page that left the sign-in host by itself gets the usual name back once it has loaded.
   wc.on('did-stop-loading', () => applySignin(wc, wc.getURL()));
   const id = wc.id;
   wc.once('destroyed', () => signinWc.delete(id));
+}
+
+// A page on its way into Google's sign-in under the usual name starts again under the sign-in name. Only plain GETs:
+// a company's sign-in page POSTs its answer here, and that must arrive as it is (the request hook gives it the name).
+function signinRequest(d) {
+  if (d.resourceType !== 'mainFrame' || d.method !== 'GET' || !signin.isSignin(d.url)) return false;
+  const wc = d.webContents || webContents.fromId(d.webContentsId);
+  if (!wc || wc.isDestroyed() || wc.getUserAgent() !== C.UA) return false;
+  const t = C.byWc.get(wc.id);
+  if (t) t.restarting = d.url;
+  setImmediate(() => { if (C.alive(wc)) { applySignin(wc, d.url); wc.loadURL(d.url, d.referrer ? { httpReferrer: d.referrer } : undefined).catch(() => {}); } });
+  return true;
 }
 
 // Google showed "Couldn't sign you in": try once more looking like Firefox, then just explain.
@@ -224,7 +232,9 @@ const BAD_SCHEMES = /^(file|javascript|data|vbscript|ms-msdt|search-ms|search|ms
 const hushed = (origin) => C.settings.data.spaces[C.settings.data.space].hush && C.hostOf(origin) !== C.LOBBY_HOST;
 
 function permissions(ses, secret) {
-  const P = () => (secret ? S.privPerms || (S.privPerms = {}) : C.settings.data.perms);
+  const P = () => (secret ? S.priv.perms : C.settings.data.perms);
+  // A call or a sign-in in its own small window asks through the tab it came from.
+  const tabOf = (wc) => { if (!wc) return null; const p = C.popups.get(wc.id); if (p && C.alive(C.win) && S.tabs.includes(p.tab)) { if (S.active === p.tab.id) C.win.focus(); return p.tab; } return C.byWc.get(wc.id) || null; };
   ses.setPermissionRequestHandler((wc, perm, cb, d) => {
     if (ALWAYS.has(perm)) return cb(true);
     const url = (d && d.requestingUrl) || (wc && wc.getURL()) || '';
@@ -233,10 +243,10 @@ function permissions(ses, secret) {
     const kind = kindOf(perm, d);
     if (!kind) return cb(false);
     if (kind === 'storage') return cb(true); // "stay signed in" for embedded players; the browser already limits it
-    const t = wc && C.byWc.get(wc.id);
+    const t = tabOf(wc);
     const ext = kind.startsWith('external:');
     if (ext && BAD_SCHEMES.test(kind.slice(9))) { C.toast(C.t('Solby stopped {host} from giving your computer a command', { host: C.hostOf(origin) }), 'i-alert'); return cb(false); }
-    const yes = () => { if (t && /^(cam|mic|camMic)$/.test(kind)) t.capture = true; cb(true); };
+    const yes = () => { if (t && /^(cam|mic|camMic)$/.test(kind)) t.capture = C.now(); cb(true); };
     let prev = P()[origin + '|' + kind];
     if (!prev && (kind === 'cam' || kind === 'mic') && P()[origin + '|camMic'] === 'allow') prev = 'allow';
     if (ext && prev === 'allow' && !C.touched(t)) prev = ''; // a remembered app still needs a click
@@ -263,8 +273,7 @@ function permissions(ses, secret) {
   // getDisplayMedia, after the question above was answered: hand over exactly what the person picked.
   ses.setDisplayMediaRequestHandler((req, cb) => {
     const answer = (v) => { try { cb(v || {}); } catch (e) { /* the page already gave up */ } };
-    const wc = req.frame ? webContents.fromFrame(req.frame) : null;
-    const t = wc && C.byWc.get(wc.id);
+    const t = tabOf(req.frame ? webContents.fromFrame(req.frame) : null);
     const pick = t && t.sharePick;
     if (!pick || C.now() - pick.at > 5000) return answer();
     t.sharePick = null;
@@ -283,17 +292,18 @@ function askShare(t, origin, cb) {
         const source = ok && list.find((x) => x.id === (more && more.shot));
         if (!source) return cb(false);
         const pick = { source, sound: !!more.sound, at: C.now() };
-        t.capture = true;
+        t.capture = C.now();
         t.sharePick = pick;
-        // An old way of asking skips the choice and films the whole screen. The choice then stays unused: stop such a page.
+        // An old way of asking skips the choice and films the whole screen. page.js refuses it; should a page still get
+        // through, the choice stays unused: stop it.
         setTimeout(() => {
           if (t.sharePick !== pick) return;
           t.sharePick = null;
           const wc = C.wcOf(t);
           if (!wc || source.id.startsWith('screen:')) return;
           wc.reload();
-          C.toast(C.t('{host} tried to film the whole screen. Solby stopped it', { host: C.hostOf(origin) }), 'i-alert');
-        }, 1500);
+          C.toast(C.t('{host} filmed the whole screen instead of the window you chose. Solby closed the page', { host: C.hostOf(origin) }), 'i-alert');
+        }, 700);
         return cb(true);
       }
     });
@@ -311,7 +321,7 @@ function answerPerm(d) {
   // A hurried "Block" for the camera or microphone lasts until Solby closes, not for ever.
   const passing = !d.allow && /^(cam|mic|camMic)$/.test(p.kind);
   if (d.remember && !p.once && !passing) {
-    if (t && t.private) (S.privPerms || (S.privPerms = {}))[p.origin + '|' + p.kind] = d.allow ? 'allow' : 'block';
+    if (t && t.private) S.priv.perms[p.origin + '|' + p.kind] = d.allow ? 'allow' : 'block';
     else { C.settings.data.perms[p.origin + '|' + p.kind] = d.allow ? 'allow' : 'block'; C.settings.save(); }
   }
   p.cb(!!d.allow, d);
@@ -331,23 +341,45 @@ function certificates() {
   // A site asks who the person is (ID card, work certificate): never answered without a choice.
   app.on('select-client-certificate', (e, wc, url, list, cb) => {
     e.preventDefault();
-    const t = C.byWc.get(wc.id);
-    const origin = C.originOf(url);
-    const known = S.idCards && S.idCards[origin];
-    const same = known && list.find((c) => c.fingerprint === known);
+    const pop = C.popups.get(wc.id);
+    const t = pop ? pop.tab : C.byWc.get(wc.id);
+    const origin = C.originOf(/^[a-z]+:\/\//i.test(url) ? url : 'https://' + url); // Electron says "host:port" here
+    if (!t || !origin || !list.length) return cb();
+    // Only the site on the screen may ask, and an answer is remembered for that site alone, until Solby closes.
+    const page = C.siteOf(wc.getURL()) || C.siteOf(t.want || t.url);
+    if (C.siteOf(origin) !== page) return cb();
+    const cards = t.private ? S.priv.cards : S.idCards || (S.idCards = {});
+    const same = cards[origin] && list.find((c) => c.fingerprint === cards[origin]);
     if (same) return cb(same);
-    if (!t || !list.length) return cb();
     const waiting = S.perms.find((p) => p.tabId === t.id && p.kind === 'cert' && p.origin === origin);
     if (waiting) { const first = waiting.cb; waiting.cb = (ok, more) => { first(ok, more); const c = ok && list.find((x) => x.fingerprint === (more && more.cert)); if (c) cb(c); else cb(); }; return undefined; }
     S.perms.push({
       id: ++seq, tabId: t.id, origin, kind: 'cert', once: true, certs: list.slice(0, 12).map((c) => ({ id: c.fingerprint, name: c.subjectName, by: c.issuerName })),
       cb: (ok, more) => {
         const c = ok && list.find((x) => x.fingerprint === (more && more.cert));
-        if (c) { S.idCards = S.idCards || {}; S.idCards[origin] = c.fingerprint; cb(c); } else cb();
+        if (c) { cards[origin] = c.fingerprint; cb(c); } else cb();
       }
     });
     C.broadcast();
     return undefined;
+  });
+}
+
+// A router, a NAS or a proxy asks for a name and password in the old way, without a page of its own.
+function logins() {
+  app.on('login', (e, wc, _details, info, cb) => {
+    e.preventDefault();
+    const pop = wc && C.popups.get(wc.id);
+    const t = pop ? pop.tab : wc ? C.byWc.get(wc.id) : C.activeTab();
+    const host = info.host + (info.port && ![80, 443].includes(info.port) ? ':' + info.port : '');
+    // A picture or a frame from another site has no business asking for a password here.
+    if (!t || (!info.isProxy && C.siteOf('https://' + info.host) !== C.siteOf(t.want || t.url) && info.host !== C.hostOf(t.want || t.url))) { cb(); return; }
+    S.perms.push({
+      id: ++seq, tabId: t.id, origin: 'https://' + host, kind: 'auth', once: true, keep: true,
+      auth: { host, proxy: !!info.isProxy, realm: String(info.realm || '').slice(0, 120), open: !info.isProxy && !/^https:/i.test(t.want || t.url) },
+      cb: (ok, more) => { if (ok && more) cb(String(more.name || ''), String(more.pass || '')); else cb(); }
+    });
+    C.broadcast();
   });
 }
 
@@ -364,6 +396,14 @@ const BIDI = /[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
 let dlSeq = 0;
 
 // A free name in the folder: neither a file on disk nor one that another download is about to write.
+// A name Windows can hold and a person can read: no invisible letters, no run of spaces that pushes ".exe" out of sight.
+function tidyName(raw) {
+  let s = String(raw).replace(BIDI, '').replace(/[\u0000-\u001f<>:"/\\|?*]/g, '_').replace(/\s{2,}/g, ' ').replace(/\s+(\.[^.\s]+)$/, '$1').replace(/[. ]+$/, '').trim();
+  if (/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(s)) s = '_' + s;
+  if (s.length > 180) { const ext = path.extname(s).slice(0, 20); s = s.slice(0, 180 - ext.length) + ext; }
+  return s || 'download';
+}
+
 function freeName(dir, name, self) {
   const ext = path.extname(name), stem = path.basename(name, ext);
   let file = path.join(dir, name);
@@ -390,12 +430,13 @@ function needsAsk(risky, item, url, ref) {
   if (!/^(https|blob):/i.test(url) || !item.hasUserGesture()) return true;
   if (level === 'calm') return false;
   if (guard.shared(from) || guard.shared(at)) return true;
-  return !guard.official(from || at) && !C.hist.known(from || at, C.now() - 86400000);
+  // Both the page and the place the file really comes from must be known: seen on an earlier day, or a publisher.
+  return [from, at].filter(Boolean).some((h) => !guard.official(h) && !C.hist.known(h, C.now() - 86400000));
 }
 
 function download(item, wc, secret) {
   const raw = item.getFilename() || 'download';
-  const name = raw.replace(BIDI, '').replace(/[\u0000-\u001f]/g, '').slice(-200) || 'download';
+  const name = tidyName(raw);
   const url = item.getURL();
   const ref = wc && !wc.isDestroyed() ? wc.getURL() : '';
   const risky = guard.risky(name);
@@ -449,8 +490,7 @@ function download(item, wc, secret) {
 // The address turned out to be a file. The tab goes back to the page it shows; one opened only for the file closes.
 function leaveTab(t, wc) {
   t.want = null;
-  const at = wc.getURL();
-  if (at && at !== 'about:blank') { if (!C.isInternal(at) || !t.error) t.url = at; C.saveTabs(); return; }
+  if (t.came) { const at = wc.getURL(); if (!C.isInternal(at) || !t.error) t.url = at; C.saveTabs(); return; }
   setImmediate(() => {
     if (!S.tabs.includes(t) || C.wcOf(t) !== wc) return;
     t.url = C.HOME; // nothing worth reopening
@@ -534,7 +574,7 @@ function privateSession() {
 
 // The last private tab is closed: nothing of it stays, not even in memory.
 function forgetPrivate() {
-  S.privPerms = {};
+  Object.assign(S.priv, { allow: [], pops: [], support: [], perms: {}, cards: {} });
   S.downloads = S.downloads.filter((d) => !d.secret || d.item);
   if (!C.priv) return;
   C.priv.clearStorageData().catch(() => {});
@@ -559,8 +599,10 @@ async function clearData(what) {
   }
   if (w.cookies) await C.ses.clearStorageData().catch(() => {});
   if (w.cache) { await C.ses.clearCache().catch(() => {}); await C.ses.clearCodeCaches({}).catch(() => {}); }
-  if (w.perms) { C.settings.data.perms = {}; C.settings.data.allowHosts = []; C.settings.save(); }
+  if (w.perms) { Object.assign(C.settings.data, { perms: {}, allowHosts: [], popHosts: [] }); S.idCards = {}; S.certOk.clear(); }
   if (w.downloads) dlAct({ action: 'clear' });
+  // Written now, twice, so the spare copies hold nothing of it either.
+  for (const f of [C.settings, C.saved, C.hist]) { f.save(true); try { fs.unlinkSync(f.file + '.bak'); } catch (e) { /* there was none */ } }
   C.refreshAccount();
   C.refreshPages();
   C.broadcast();
@@ -571,8 +613,16 @@ function setupMain() {
   C.ses = session.fromPartition(C.PARTITION);
   setup(C.ses, false);
   certificates();
+  logins();
   loadList();
   sweepHeld();
 }
 
-Object.assign(C, { verdict, guardFrame, upgrade, httpFallback, applySignin, watchSignin, signinRefused, answerPerm, dlAct, dropHeld, busyDownloads: busy, downloadDir, pickFolder, privateSession, forgetPrivate, priv0, clearData, trustOnce, solbyPages: pages, setupMain });
+// What was answered with "Block" on this page, for the page's own idea of its rights.
+function blockedKinds(t, url) {
+  const o = C.originOf(url);
+  const P = t.private ? S.priv.perms : C.settings.data.perms;
+  return o ? Object.keys(P).filter((k) => k.startsWith(o + '|') && P[k] === 'block').map((k) => k.slice(o.length + 1)) : [];
+}
+
+Object.assign(C, { verdict, guardFrame, signinRequest, blockedKinds, upgrade, httpFallback, applySignin, watchSignin, signinRefused, answerPerm, dlAct, dropHeld, busyDownloads: busy, downloadDir, pickFolder, privateSession, forgetPrivate, priv0, clearData, trustOnce, solbyPages: pages, setupMain });

@@ -14,7 +14,7 @@ const PRELOAD = require.resolve('@ghostery/adblocker-electron-preload');
 const DAY = 86400000;
 
 class Quiet {
-  // o: { dir, isOn(), busy(): not now, please, skip(details), skipSender(webContents, url), guard(details), upgrade(details), onBlocked(wcId, kind) }
+  // o: { dir, isOn(), busy(): not now, please, skip(details), skipSender(webContents, url), guard(details), signin(details), upgrade(details), onBlocked(wcId, kind) }
   constructor(o) {
     this.o = o;
     this.blocker = null;
@@ -29,7 +29,7 @@ class Quiet {
     ipcMain.handle(COSMETIC, (event, url, msg) => this.cosmetic(event, url, msg));
     ipcMain.handle(OBSERVE, () => !!(this.blocker && this.blocker.config.enableMutationObserver));
     // The engine is read after the window is up: it must not hold the first paint.
-    setTimeout(() => this.loadCached().then(() => { if (!this.blocker) this.refresh(); else setTimeout(() => this.maybe(), 60000); }), 300);
+    setTimeout(() => this.loadCached().then(() => { if (!this.blocker) this.maybe(); else this.later(60000); }), 300);
     setInterval(() => this.maybe(), 3600000);
   }
 
@@ -42,6 +42,7 @@ class Quiet {
         const frame = d.resourceType === 'mainFrame' || d.resourceType === 'subFrame';
         if (frame) {
           if (this.o.guard(d)) return cb({ cancel: true });
+          if (this.o.signin(d)) return cb({ cancel: true });
           const to = this.o.upgrade(d);
           if (to) return cb({ redirectURL: to });
         }
@@ -79,7 +80,14 @@ class Quiet {
     return this.blocker.onInjectCosmeticFilters({ sender: inFrame, frameId: event.frameId, processId: event.processId }, url, msg);
   }
 
-  maybe() { if (Date.now() - this.updatedAt > DAY && !this.o.busy()) this.refresh(); }
+  // During a match, or with Quiet switched off, nothing is downloaded.
+  maybe() {
+    clearTimeout(this.again);
+    if (!this.o.isOn() || Date.now() - this.updatedAt < DAY) return;
+    if (this.o.busy()) this.later(600000); else this.refresh();
+  }
+
+  later(ms) { clearTimeout(this.again); this.again = setTimeout(() => this.maybe(), ms); }
 
   async loadCached() {
     try {
@@ -100,7 +108,7 @@ class Quiet {
     const ok = await run({ job: 'quiet', file: this.file, adsFile: this.adsFile });
     this.working = false;
     if (ok) { await this.loadCached(); if (this.o.onReady) this.o.onReady(); }
-    else setTimeout(() => this.refresh(), this.blocker ? 3600000 : 300000);
+    else this.later(this.blocker ? 3600000 : 300000);
   }
 
   // Ads vs trackers: a request the ads-only lists also block is an ad, the rest are trackers.

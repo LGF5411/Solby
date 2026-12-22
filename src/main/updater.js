@@ -99,8 +99,7 @@ class Updater {
   // From the menu: close, install, open again with the same tabs.
   apply() {
     if (!this.auto || S.update.phase !== 'ready') return;
-    S.quitting = true;
-    this.auto.quitAndInstall(true, true);
+    C.mayQuit().then((yes) => { if (yes) { S.quitting = true; this.auto.quitAndInstall(true, true); } });
   }
 }
 
