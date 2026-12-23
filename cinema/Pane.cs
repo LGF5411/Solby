@@ -137,6 +137,7 @@ namespace Solby.Cinema {
         r = new Rectangle(o.X + (int)Math.Round(x * scale), o.Y + (int)Math.Round(y * scale), Math.Max(1, (int)Math.Round(w * scale)), Math.Max(1, (int)Math.Round(h * scale)));
       }
       var shown = want && ctl != null && !Win.IsIconic(owner);
+      if (!shown && !Win.IsIconic(owner)) GiveBack();
       Shape(r, scale);
       Win.SetWindowPos(Handle, IntPtr.Zero, r.X, r.Y, r.Width, r.Height, Win.SWP_NOZORDER | Win.SWP_NOACTIVATE | (shown ? Win.SWP_SHOWWINDOW : Win.SWP_HIDEWINDOW));
       if (ctl == null) return;
@@ -163,7 +164,10 @@ namespace Solby.Cinema {
       Win.SetWindowRgn(Handle, all, true); // the system owns the region from here on
     }
 
-    public void Quit() { if (leaving) return; leaving = true; Close(); }
+    // The window with the keyboard is going away: Solby gets it, not whatever program happens to be next.
+    void GiveBack() { if (Win.GetForegroundWindow() == Handle) Win.SetForegroundWindow(owner); }
+
+    public void Quit() { if (leaving) return; GiveBack(); leaving = true; Close(); }
 
     // Alt+F4 over the film means Solby, not this window.
     protected override void OnFormClosing(FormClosingEventArgs e) {

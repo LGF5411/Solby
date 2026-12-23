@@ -270,7 +270,9 @@ function focusOmni(text, fresh) {
   if (!C.alive(C.win)) return;
   if (S.fullscreen) { if (!S.f11) return; S.f11 = false; setFullscreen(false); }
   // Send the new state first, so the address bar shows the tab that is active now (empty for a new tab).
-  if (bTimer) { clearTimeout(bTimer); bTimer = null; flush(); }
+  clearTimeout(bTimer);
+  bTimer = null;
+  flush();
   C.film.release();
   C.win.webContents.focus();
   C.win.webContents.send('focus-omni', { text: text || '', fresh: !!fresh });
