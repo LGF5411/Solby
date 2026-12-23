@@ -82,7 +82,7 @@ src/main/      main.js — запуск, клавиши, меню · ctx.js — 
 src/renderer/  shell.* — рамка · overlay.* — карточки · ui.css · theme.js — цвета неба · icons.js · i18n.js и lang/ — слова
 src/pages/     today · settings · history · favourites · error · blocked · kit.js, nav.js, page.css — общее
 scripts/       check.js — проверки · smoke.js, walk.js, walk/ — прогон браузера · strings.js — поиск фраз
-               release-files.js — сверка файлов релиза · try-installed.ps1, serve-update.js — установка и обновление на Windows
+               release-files.js — сверка файлов релиза · try-installed.ps1, serve-update.js — установка и обновление на Windows · try-published.ps1 — вышедший релиз
 build/         значок и установщик
 ```
 
