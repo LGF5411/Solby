@@ -105,7 +105,6 @@ function change(key, value) {
   C.settings.save();
   if (key === 'lang') C.useLang();
   if (key === 'quietOn' && value && C.quiet) C.quiet.maybe();
-  if (/^film/.test(key)) C.film.rules();
   if (/^film/.test(key)) S.tabs.forEach((t) => { if (t.film ? !C.film.wants(t.url, t) : !!C.wcOf(t) && !t.blocked && !t.error && C.film.wants(t.url, t)) C.go(t, t.url); }); // open tabs follow at once
   if (key === 'danger' && value && C.danger) C.danger.refresh();
   if (key === 'sleepOn' || key === 'memLimit') C.tidy();

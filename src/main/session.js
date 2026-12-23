@@ -579,7 +579,6 @@ function privateSession() {
 // The last private tab is closed: nothing of it stays, not even in memory.
 function forgetPrivate() {
   Object.assign(S.priv, { allow: [], pops: [], support: [], perms: {}, cards: {}, filmOn: [], filmOff: [] });
-  C.film.rules();
   S.downloads = S.downloads.filter((d) => !d.secret || d.item);
   if (!C.priv) return;
   // A sign-in window opened by a private tab goes with it, or it would write into the cleaned place.

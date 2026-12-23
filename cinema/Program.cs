@@ -40,19 +40,19 @@ namespace Solby.Cinema {
     public static string[] Strings(object v) => v is IEnumerable list && !(v is string) ? list.OfType<string>().ToArray() : new string[0];
   }
 
-  // What Solby decided for all pages: which keys are its own, and which sites a page may walk to and stay here.
+  // What Solby decided for all pages: which keys are its own, and where people sign in and pay.
   static class Rules {
     public static readonly bool Debug = Environment.GetEnvironmentVariable("SOLBY_CINEMA_DEBUG") == "1";
     public static HashSet<string> Keys = new HashSet<string>();
-    public static string[] Stay = new string[0];
+    public static string[] Places = new string[0];
     public static HashSet<string> Risky = new HashSet<string>(); // endings of files that are programs
     public static string Downloads = "";
 
-    public static bool Home(string url) {
+    public static bool Pays(string url) {
       if (!Uri.TryCreate(url, UriKind.Absolute, out var u)) return false;
       if (u.Scheme != "https" && u.Scheme != "http") return false;
       var h = u.Host.ToLowerInvariant();
-      return Stay.Any(s => h == s || h.EndsWith("." + s));
+      return Places.Any(s => h == s || h.EndsWith("." + s));
     }
   }
 
@@ -92,7 +92,7 @@ namespace Solby.Cinema {
         var key = Convert.ToString(id);
         if (c == "start") {
           Rules.Keys = new HashSet<string>(Pipe.Strings(m["keys"]));
-          Rules.Stay = Pipe.Strings(m["stay"]);
+          Rules.Places = Pipe.Strings(m["places"]);
           Rules.Risky = new HashSet<string>(Pipe.Strings(m["risky"]));
           Rules.Downloads = m["downloads"] as string ?? "";
           env = CoreWebView2Environment.CreateAsync(null, (string)m["data"], new CoreWebView2EnvironmentOptions { Language = (string)m["lang"], IsCustomCrashReportingEnabled = true, AreBrowserExtensionsEnabled = false });
@@ -112,7 +112,6 @@ namespace Solby.Cinema {
           Pipe.Say("cleared", null);
           return;
         }
-        if (c == "stay") { Rules.Stay = Pipe.Strings(m["stay"]); return; }
         if (c == "open") {
           var p = new Pane(id, new IntPtr(Convert.ToInt64(m["owner"])), (bool)m["private"]);
           panes[key] = p;

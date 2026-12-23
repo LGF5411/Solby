@@ -8,11 +8,12 @@ module.exports = async ({ C, S, step, ok, until, shell, over, wait }) => {
   const keys = (s) => ps("Add-Type -AssemblyName System.Windows.Forms;[System.Windows.Forms.SendKeys]::SendWait('" + s + "')");
   const click = (x, y) => { const p = screen.dipToScreenPoint({ x: Math.round(x), y: Math.round(y) }); return ps("Add-Type -Name U -Namespace W -MemberDefinition '[DllImport(\"user32.dll\")]public static extern bool SetCursorPos(int x,int y);[DllImport(\"user32.dll\")]public static extern void mouse_event(uint f,uint x,uint y,uint d,System.IntPtr e);';[W.U]::SetCursorPos(" + p.x + ',' + p.y + ');Start-Sleep -m 80;[W.U]::mouse_event(2,0,0,0,[IntPtr]::Zero);[W.U]::mouse_event(4,0,0,0,[IntPtr]::Zero)'); };
   const got = new Map();
-  C.film.value = (m) => got.set(m.n, m.json);
+  const heard = [];
+  C.film.heard = (m) => { if (m.e === 'value') got.set(m.n, m.json); else heard.push(m); };
   let n = 0;
-  const js = async (t, code) => { // waits for promises too
+  const js = async (t, code, quiet) => { // waits for promises too; quiet: not as if a person had clicked
     const k = ++n;
-    C.film.tell(t, 'call', { n: k, method: 'Runtime.evaluate', json: JSON.stringify({ expression: code, awaitPromise: true, returnByValue: true, userGesture: true }) });
+    C.film.tell(t, 'call', { n: k, method: 'Runtime.evaluate', json: JSON.stringify({ expression: code, awaitPromise: true, returnByValue: true, userGesture: !quiet }) });
     await until(() => got.has(k), 8000);
     const r = JSON.parse(got.get(k) || '{"result":{}}');
     return r.exceptionDetails ? 'threw ' + JSON.stringify(r.exceptionDetails).slice(0, 300) : r.result.value;
@@ -97,6 +98,9 @@ module.exports = async ({ C, S, step, ok, until, shell, over, wait }) => {
   const pane = () => { const m = middle(t); return under(m[0], m[1]); };
 
   await step('m1-ready', async () => {
+    await ps('(New-Object -ComObject Shell.Application).MinimizeAll();Start-Sleep 1'); // the console of the runner and its messages
+    C.win.restore();
+    C.win.focus();
     t = C.addTab({ url: LAB });
     ok(await until(() => t.film && !t.loading && S.filmFocus === t.film.id, 30000), 'a film again');
     pid = await engine();
@@ -125,8 +129,6 @@ module.exports = async ({ C, S, step, ok, until, shell, over, wait }) => {
     await ps('Stop-Process -Name notepad -Force');
     await wait(500);
     await click(...middle(t).slice(2));
-    await chord(0x12, 0x1B); // Alt+Esc and back
-    await chord(0x12, 0x10, 0x1B);
   });
   await step('m4-moved', async () => {
     await js(t, 'document.body.innerHTML="<select id=s style=\\"position:fixed;left:40px;top:40px;width:200px\\"><option>one<option>two<option>three</select>";1');
@@ -172,9 +174,13 @@ module.exports = async ({ C, S, step, ok, until, shell, over, wait }) => {
   await step('m7-snap', async () => {
     await click(...middle(t).slice(2));
     const b = C.win.getBounds();
-    await chord(0x5B, 0x25); // Win+Left
-    ok(await until(() => C.win.getBounds().width !== b.width, 2500), 'Win+arrow moves Solby while the film has the keyboard', [b, C.win.getBounds()]);
+    C.win.setBounds({ x: 40, y: 20, width: 900, height: 620 });
+    await wait(500);
+    await click(...middle(t).slice(2));
+    await chord(0x5B, 0x26); // Win+Up
+    ok(await until(() => C.win.isMaximized(), 2500), 'Win+Up makes Solby fill the screen while the film has the keyboard', [C.win.getBounds(), C.win.isMaximized()]);
     await chord(0x1B);
+    C.win.unmaximize();
     C.win.setBounds(b);
   });
   await step('m8-alt-f4', async () => {
@@ -223,24 +229,25 @@ module.exports = async ({ C, S, step, ok, until, shell, over, wait }) => {
   await step('md-certificate', async () => {
     C.settings.data.filmOn = ['castlabs.github.io', 'badssl.com'];
     const a = C.addTab({ url: 'https://expired.badssl.com/' });
-    ok(await until(() => a.error && a.error.code === -201 && !a.film, 30000), 'a bad certificate is explained by Solby, not clicked through', [a.error, !!a.film, a.title]);
+    ok(await until(() => a.error && a.error.code === -201 && !a.film, 30000), 'a bad certificate is explained by Solby, not clicked through', [a.error, !!a.film, a.title, heard.slice(-6)]);
     C.closeTab(a.id, true);
   });
-  await step('me-outside', async () => { // where a payment has led, its buttons go on working; a link from the film's own page opens in Solby
+  await step('me-outside', async () => { // a payment or a sign-in may lead anywhere and has to find its way back; a new window is a tab of Solby
     const a = C.addTab({ url: LAB });
     await until(() => a.film && !a.loading && a.title === 'Widevine VMP Lab', 30000);
-    await js(a, 'document.body.insertAdjacentHTML("afterbegin","<a id=out href=https://example.com/ style=\\"position:fixed;left:0;top:0;width:200px;height:90px;background:#fff;z-index:9\\">out</a>");1');
-    const v = a.view.getBounds(), c = C.win.getContentBounds();
     const count = S.tabs.length;
-    await click(c.x + v.x + 90, c.y + v.y + 50);
-    ok(await until(() => S.tabs.length === count + 1 && C.activeTab().url.startsWith('https://example.com') && !C.activeTab().film, 8000), 'a link to another site opens as a tab of Solby', C.activeTab().url);
-    C.closeTab(S.active, true);
-    C.select(a.id);
-    await js(a, 'setTimeout(()=>location.href="https://example.com/",0);1'); // by itself, as a payment does
-    ok(await until(() => a.film && a.url.startsWith('https://example.com'), 15000), 'a page that leads on by itself stays in the film window', a.url);
+    await js(a, 'location.href="https://example.com/";1');
+    ok(await until(() => a.film && a.url.startsWith('https://example.com'), 15000), 'a page that leads on stays in the film window', a.url);
     C.film.tell(a, 'reload');
     await wait(2500);
     ok(a.film && a.url.startsWith('https://example.com') && S.tabs.length === count, 'reload there does not throw it out', [a.url, S.tabs.length]);
+    await js(a, 'window.open("https://example.org/");1');
+    ok(await until(() => S.tabs.length === count + 1 && C.activeTab().url.startsWith('https://example.org') && !C.activeTab().film, 8000), 'a new window is a tab of Solby', C.activeTab().url);
+    C.closeTab(S.active, true);
+    C.select(a.id);
+    await js(a, 'window.w=window.open("");w.document.write("<h1>hi</h1>");1');
+    ok(await until(() => wins(0).some((w) => /example\.com — Solby/.test(w.title)), 6000), 'an empty one is a window that says who opened it', wins(0).slice(0, 6).map((w) => w.title));
+    await js(a, 'w.close();1');
     C.closeTab(a.id, true);
   });
   C.closePop();

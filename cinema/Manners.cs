@@ -19,18 +19,21 @@ namespace Solby.Cinema {
       s.AreDevToolsEnabled = Rules.Debug;
       if (Directory.Exists(Rules.Downloads)) web.Profile.DefaultDownloadFolderPath = Rules.Downloads;
 
+      string going = null;
       web.NavigationStarting += (a, e) => {
         var net = e.Uri.StartsWith("http:", StringComparison.OrdinalIgnoreCase) || e.Uri.StartsWith("https:", StringComparison.OrdinalIgnoreCase);
         if (!net) { if (!e.Uri.StartsWith("about:blank", StringComparison.OrdinalIgnoreCase)) e.Cancel = true; return; }
-        // A link to another site: that is a page for Solby itself. Sign-in and payment places stay (Rules.Stay).
-        // Only from the film's own pages: where a payment or a sign-in has led, its buttons go on working. Back and Reload count as the person's doing too.
-        if (e.IsUserInitiated && !e.IsRedirected && e.NavigationKind == CoreWebView2NavigationKind.NewDocument && Rules.Home(web.Source) && !Rules.Home(e.Uri)) { e.Cancel = true; Pipe.Say("new", id, "url", e.Uri); }
+        // Wherever a page leads in its own window, it stays there: a bank or a sign-in would lose its way in another one. Solby looks at every address (film.js url).
+        going = e.Uri;
       };
 
       web.NewWindowRequested += async (a, e) => {
         if (!e.IsUserInitiated) { e.Handled = true; return; } // nobody clicked
-        if (!e.WindowFeatures.HasSize) { e.Handled = true; Pipe.Say("new", id, "url", e.Uri); return; }
-        using (e.GetDeferral()) { // a sign-in window: a real one, tied to the page that opened it
+        // A new window with an address is a tab of Solby. A small one, an empty one that the page will fill, or one for signing in or paying
+        // is a real window, tied to the page that opened it.
+        var tab = !e.WindowFeatures.HasSize && !string.IsNullOrEmpty(e.Uri) && !e.Uri.StartsWith("about:blank", StringComparison.OrdinalIgnoreCase) && !Rules.Pays(e.Uri);
+        if (tab) { e.Handled = true; Pipe.Say("new", id, "url", e.Uri); return; }
+        using (e.GetDeferral()) {
           e.Handled = true; // first: whatever goes wrong below, no window of the engine's own
           var from = From(web, e);
           var w = new Popup(id, owner, over, secret, e.WindowFeatures, from);
@@ -39,7 +42,10 @@ namespace Solby.Cinema {
       };
 
       // A bad certificate: no "continue anyway" that Solby would know nothing about and mark with a lock. Its own page explains and offers a way.
-      web.ServerCertificateErrorDetected += (a, e) => e.Action = CoreWebView2ServerCertificateErrorAction.Cancel;
+      web.ServerCertificateErrorDetected += (a, e) => {
+        e.Action = CoreWebView2ServerCertificateErrorAction.Cancel;
+        if (web == over.Web && Uri.TryCreate(going, UriKind.Absolute, out var x) && Uri.TryCreate(e.RequestUri, UriKind.Absolute, out var y) && x.Host == y.Host) Pipe.Say("cert", id, "error", e.ErrorStatus.ToString(), "url", going);
+      };
       // Other programs are not started from here.
       web.LaunchingExternalUriScheme += (a, e) => e.Cancel = true;
       // Programs go through Solby, which asks about them. Other files stay here: this engine has the sign-in they need.
@@ -92,7 +98,9 @@ namespace Solby.Cinema {
       var area = Screen.FromHandle(owner).WorkingArea;
       var o = new Win.RECT();
       Win.GetWindowRect(owner, ref o);
-      ClientSize = new Size(Math.Min((int)(Math.Max(f.Width, 320) * scale), area.Width - 40), Math.Min((int)(Math.Max(f.Height, 240) * scale), area.Height - 60));
+      var w = f.HasSize ? Math.Max(f.Width, 320) : 520;
+      var h = f.HasSize ? Math.Max(f.Height, 240) : 680;
+      ClientSize = new Size(Math.Min((int)(w * scale), area.Width - 40), Math.Min((int)(h * scale), area.Height - 60));
       // In the middle of Solby, whole on the screen: a page may not hide its window.
       Left = Math.Max(area.Left, Math.Min((o.L + o.R - Width) / 2, area.Right - Width));
       Top = Math.Max(area.Top, Math.Min((o.T + o.B - Height) / 2, area.Bottom - Height));

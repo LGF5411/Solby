@@ -68,10 +68,11 @@ module.exports = async ({ C, S, base, step, ok, until, shell, page, wait }) => {
     await page('location.href="https://www.netflix.com/title/1"', t).catch(() => {});
     await until(() => t.film && t.film.met);
     ok(await until(() => t.canBack), 'behind Netflix lies the page that led to it');
-    await shell('document.getElementById("back").click()');
+    const push = async (id) => { await until(() => shell('!document.getElementById("' + id + '").disabled')); await shell('document.getElementById("' + id + '").click()'); };
+    await push('back');
     ok(await until(() => !t.film && t.title === 'Second page' && t.url === base + '/two'), 'Back returns to it', [t.url, t.title]);
     ok(await until(() => t.canFwd), 'and forward is offered');
-    await shell('document.getElementById("fwd").click()');
+    await push('fwd');
     ok(await until(() => t.film && t.url === 'https://www.netflix.com/title/1'), 'Forward opens the film again', t.url);
     C.closeTab(t.id, true);
   });
@@ -84,10 +85,16 @@ module.exports = async ({ C, S, base, step, ok, until, shell, page, wait }) => {
     const opens = count('open');
     let asked = 0;
     dialog.showMessageBoxSync = () => { asked++; return 1; };
-    for (const type of ['mouseDown', 'mouseUp']) t.view.webContents.sendInputEvent({ type, x: 40, y: 20, button: 'left', clickCount: 1 });
-    await wait(300);
-    for (const c of 'typed') t.view.webContents.sendInputEvent({ type: 'char', keyCode: c });
-    await wait(600);
+    // A click that comes before the page has drawn itself is lost, so again until the letters are there: only then the page may ask.
+    ok(await until(async () => {
+      for (const type of ['mouseDown', 'mouseUp']) t.view.webContents.sendInputEvent({ type, x: 40, y: 20, button: 'left', clickCount: 1 });
+      await wait(150);
+      if (!(await page('document.activeElement.id === "i"', t))) return false;
+      for (const c of 'typed') t.view.webContents.sendInputEvent({ type: 'char', keyCode: c });
+      await wait(250);
+      return (await page('document.getElementById("i").value', t)).length > 4;
+    }), 'text is typed');
+    await until(() => t.dirty);
     C.go(t, NET);
     await wait(900);
     ok(asked === 1 && !t.film && t.url === base + '/unload' && t.title === 'Unload' && count('open') === opens, '"Stay" keeps the page with the typed text, and no film was started', [asked, t.url, t.title, count('open') - opens]);
@@ -124,6 +131,7 @@ module.exports = async ({ C, S, base, step, ok, until, shell, page, wait }) => {
     const t = await film('https://films.solby-test.com/x');
     say(t, { e: 'loading', on: false, ok: false, error: 'CertificateExpired', url: 'https://films.solby-test.com/x' });
     ok(await until(() => t.error && t.error.code === -201 && !t.film), 'a bad certificate is explained by Solby', t.error);
+    await until(() => t.view.webContents.getURL().startsWith('solby://error'));
     const opens = count('open');
     await until(() => page('!document.getElementById("more").hidden', t));
     await page('document.getElementById("go").click()', t);

@@ -16,9 +16,8 @@ const { S } = C;
 // These open this way by themselves; any other site can be added by hand (the card behind the lock).
 const SITES = ['netflix.com', 'open.spotify.com', 'disneyplus.com', 'primevideo.com', 'hbomax.com', 'max.com', 'tv.apple.com', 'music.apple.com', 'listen.tidal.com', 'skyshowtime.com', 'viaplay.com',
   'go3.tv', 'go3.ee', 'go3.lv', 'go3.lt', 'paramountplus.com', 'hulu.com', 'peacocktv.com', 'crunchyroll.com', 'dazn.com', 'mubi.com', 'megogo.net', 'sweet.tv'];
-// Where signing in and paying lead: these stay with the film. A link to any other site opens as a tab of Solby.
-const STAY = ['spotify.com', 'apple.com', 'tidal.com', 'accounts.google.com', 'accounts.youtube.com', 'facebook.com', 'login.live.com', 'login.microsoftonline.com', 'appleid.apple.com', 'paypal.com', 'sso.crunchyroll.com',
-  'amazon.com', 'amazon.co.uk', 'amazon.de', 'amazon.fr', 'amazon.it', 'amazon.es', 'amazon.nl', 'amazon.pl', 'amazon.se'];
+// Where people sign in and pay: a window opened for that stays with the film. Any other new window is a tab of Solby.
+const PLACES = ['accounts.spotify.com', 'accounts.google.com', 'appleid.apple.com', 'idmsa.apple.com', 'facebook.com', 'login.live.com', 'login.microsoftonline.com', 'paypal.com', 'login.tidal.com', 'sso.crunchyroll.com'];
 // Solby's shortcuts, as "modifiers:key code of Windows". Everything else, copying and finding included, belongs to the page.
 const vk = (s) => [...s].map((x) => x.charCodeAt(0));
 const KEYS = [].concat(
@@ -82,11 +81,9 @@ function helper() {
   child.on('error', () => gone(me));
   child.on('exit', () => gone(me));
   readline.createInterface({ input: child.stdout }).on('line', (l) => { let m; try { m = JSON.parse(l); } catch (e) { return; } if (help === me) hear(m); });
-  me.tell({ c: 'start', data: folder(), lang: C.lang, keys: KEYS, stay: stay(), risky: guard.RISKY, downloads: C.downloadDir() });
+  me.tell({ c: 'start', data: folder(), lang: C.lang, keys: KEYS, places: PLACES, risky: guard.RISKY, downloads: C.downloadDir() });
   return me;
 }
-const stay = () => SITES.concat(STAY, C.settings.data.filmOn, S.priv.filmOn);
-const rules = () => { if (help) help.tell({ c: 'stay', stay: stay() }); };
 const mine = () => S.tabs.filter((t) => t.film);
 const tell = (t, c, more) => { if (help && t.film) help.tell(Object.assign({ c, id: t.film.id }, more)); };
 
@@ -202,7 +199,6 @@ function choose(t, yes) {
   if (yes && !t.private) D.film = true;
   if (wants(t.url, t) !== yes) (yes ? P.filmOn : P.filmOff).push(k);
   if (!t.private) C.settings.save();
-  rules();
   S.pageKey = '';
   C.go(t, t.url);
 }
@@ -265,7 +261,7 @@ function pressed(t, m) {
 
 // ---------- what the film's page tells ----------
 function hear(m) {
-  if (m.e === 'value') { if (C.film.value) C.film.value(m); return; } // only in the checks
+  if (C.film.heard) C.film.heard(m); // only in the checks
   if (m.e === 'hello') {
     if (m.engine) return;
     state = 'missing';
@@ -323,6 +319,7 @@ const TOLD = {
     if (m.ok && !f.met) { f.met = true; t.cameAt = C.now(); remember(t, true); greet(t); }
     return true;
   },
+  cert(t, f, m) { C.fail(t, CERT[m.error] || -202, '', m.url || f.url); return true; },
   sound(t, f, m) { t.audible = !!m.on; t.seen = C.now(); return true; },
   // Say who took the screen, so a page can't pass itself off as Solby or Windows.
   full(t, f, m) { f.full = !!m.on; if (f.full && t.id === S.active) C.toast(C.t('{host} is full screen. Esc to exit', { host: C.hostOf(t.url) }), 'i-full'); return true; },
@@ -411,4 +408,4 @@ function cannot(t) {
 
 app.on('will-quit', () => { const h = help; help = null; if (h) { h.child.stdin.end(); } });
 
-C.film = { able, wants, behind, sheetOf, rules, doubt: (h) => doubted.add(h), open, leave, choose, sync, card, tell, focused, release, back, stop, wipe, clear, info, act, cannot };
+C.film = { able, wants, behind, sheetOf, doubt: (h) => doubted.add(h), open, leave, choose, sync, card, tell, focused, release, back, stop, wipe, clear, info, act, cannot };

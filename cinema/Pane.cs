@@ -18,6 +18,7 @@ namespace Solby.Cinema {
     IntPtr hook;
     CoreWebView2Controller ctl;
     CoreWebView2 web;
+    public CoreWebView2 Web => web;
     double x, y, w, h, radius; // where the page area is, in Solby's own pixels
     struct Hole { public double X, Y, W, H, R; }
     readonly List<Hole> holes = new List<Hole>(); // Solby's cards lie here: the window lets them show through
