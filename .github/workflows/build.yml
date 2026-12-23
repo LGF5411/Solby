@@ -112,3 +112,9 @@ jobs:
           gh release view "$TAG" --json assets --jq '.assets[] | "\(.name) \(.size)"' | sort > have.txt
           diff want.txt have.txt
           gh release edit "$TAG" --draft=false --latest
+
+  published:
+    needs: [build, release]
+    uses: ./.github/workflows/published.yml
+    with:
+      version: ${{ needs.build.outputs.version }}
