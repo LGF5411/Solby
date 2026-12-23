@@ -53,7 +53,7 @@
 
 ## Честные ограничения
 
-- **Netflix, Disney+, Spotify и другие сервисы с DRM** в Solby пока не играют: для них нужна сборка с Widevine. YouTube, Twitch и обычные плееры работают.
+- **Netflix, Spotify, Disney+ и другие сервисы с защитой** открываются в той же вкладке, но движком Edge (WebView2), который есть в Windows и обновляется вместе с ней: ключ к защищённому видео есть только у него. Входить там нужно отдельно, рекламу Solby там не блокирует, пароли не подставляет, снимок страницы и картинка в картинке не работают. Любой другой сайт можно открыть так же через замок у адреса. Выключается в «Настройки → Поиск и запуск».
 - **Расширения** Chrome Solby не поддерживает.
 - **Пароли** не синхронизируются, а ключи доступа (passkeys) и одноразовые коды Solby не хранит.
 - **Громкость выше 100 %** работает, когда сайт это позволяет; если нет, в окне громкости есть пометка.
@@ -69,7 +69,8 @@ npm install
 npm start            # открыть Solby
 npm run check        # логика, слова, иконки, связи (без окна)
 npm run smoke        # живой браузер: экраны и поведение; на Linux ещё и картинки в smoke-shots/
-npm run smoke tabs   # только часть: screens, tabs, pages, net, review, hands, passwords, forms
+npm run smoke tabs   # только часть: screens, tabs, pages, net, review, hands, passwords, forms, film
+npm run cinema       # окно для Netflix и Spotify (нужен .NET SDK 8), попадает в out/cinema
 ```
 
 **Выпуск версии:** поднять `version` в `package.json` и отправить в `main`. GitHub Actions соберёт установщики и опубликует релиз, дальше все копии обновятся сами. Другие ветки только собираются и проверяются. На настоящей Windows сборка проходит весь путь: установка, запуск, тихое обновление, удаление.
@@ -82,10 +83,11 @@ src/main/      main.js — запуск, клавиши, меню · ctx.js — 
                passwords.js, vault.js — пароли и их файл · hello.js — Windows Hello · omni.js — адресная строка · media.js — звук и видео · pages.js — мост для своих страниц
                settings.js — все настройки · favourites.js · store.js — файлы и история · updater.js — обновления
                guard.js — подделки и файлы · danger.js — списки опасных сайтов · quiet.js — реклама · lists-worker.js — сборка списков
-               signin.js, account.js — Google · match.js — игра на весь экран · sun.js · tiles.js
+               film.js — Netflix и Spotify движком Edge · signin.js, account.js — Google · match.js — игра на весь экран · sun.js · tiles.js
 src/renderer/  shell.* — рамка · overlay.* — карточки · ui.css · theme.js — цвета неба · icons.js · i18n.js и lang/ — слова
 src/preload/   page.js — звук, права, набранный текст · forms.js — поля входа · shell.js — мост рамки
-src/pages/     today · settings · history · favourites · passwords · error · blocked · kit.js, nav.js, page.css — общее
+cinema/        маленькая программа на C#, показывает защищённое видео поверх вкладки
+src/pages/     today · settings · history · favourites · passwords · film · error · blocked · kit.js, nav.js, page.css — общее
 scripts/       check.js — проверки · smoke.js, walk.js, walk/ — прогон браузера · strings.js — поиск фраз
                release-files.js — сверка файлов релиза · try-installed.ps1, serve-update.js — установка и обновление на Windows · try-published.ps1 — вышедший релиз
 build/         значок и установщик

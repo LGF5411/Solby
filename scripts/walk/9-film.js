@@ -29,8 +29,8 @@ module.exports = async ({ C, S, base, step, ok, until, shell, over, page, wait }
     ok(await until(() => !(said().filter((m) => m.w).pop().holes || []).length), 'nothing is cut out when no card is open');
     C.openPop('menu', S.anchors.menu);
     ok(await until(() => { const r = said().filter((m) => m.w).pop(); return r.holes.length && r.holes[0].w > 200 && r.holes[0].h > 200; }), 'a card shows through the film', said().filter((m) => m.w).pop());
-    const h = said().filter((m) => m.w).pop().holes[0];
     await wait(500); // the card has finished growing
+    const h = said().filter((m) => m.w).pop().holes[0];
     const r = await over('(()=>{const b=document.getElementById("box").getBoundingClientRect();return [b.left,b.top,b.width,b.height].map(Math.round)})()');
     ok(Math.abs(h.x - r[0]) < 2 && Math.abs(h.y - r[1]) < 2 && Math.abs(h.w - r[2]) < 2 && Math.abs(h.h - r[3]) < 2, 'the hole is where the card is', [h, r]);
     say(n, { e: 'focus', on: true });
