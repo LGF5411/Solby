@@ -17,7 +17,7 @@
   let L = SolbyI18n.make(boot.lang);
   let t = L.t;
   let ST = null;
-  let shownSig = '', shownKey = '', sentRect = '', volTimer = null;
+  let shownSig = '', shownKey = '', sentRect = '', sentBox = '', volTimer = null;
   let draft = { id: 0, user: '' }; // the name being corrected in the "Save?" card: it outlives whatever covers or redraws the card
 
   const ago = (ms) => { const x = Date.now() - ms; return x < 60000 ? t('just now') : x < 3600000 ? t('{n} min ago', { n: Math.floor(x / 60000) }) : x < 172800000 ? t('{n} h ago', { n: Math.floor(x / 3600000) }) : t('{n} days ago', { n: Math.floor(x / 86400000) }); };
@@ -261,11 +261,13 @@
           : x.badCert ? ['i-lock-open', t('Its certificate is not trusted. You allowed it until Solby closes.'), 'warn']
             : x.secure ? ['i-lock', t('The connection is encrypted: only you and the site see what you send.'), 'ok'] : ['i-lock-open', t('Not encrypted. Don’t type passwords or card numbers here.'), 'warn'];
       return {
-        w: 340, anchor: ST.anchors.site, lead: true, label: t('About this site'), sig: JSON.stringify([x.id, x.url, x.secure, x.odd, perms]),
+        w: 340, anchor: ST.anchors.site, lead: true, label: t('About this site'), sig: JSON.stringify([x.id, x.url, x.secure, x.odd, x.film, perms]),
         html: '<div class="pad"><div class="head">' + (x.local ? icon('i-file', 17) : fav(x)) + '<span class="grow cut">' + esc(x.local ? x.title : x.host) + '</span></div>' + note(safe[0], safe[1], safe[2]) +
           (x.private ? note('i-mask', t('Private tab: nothing of this visit stays in Solby.')) : '') +
+          (x.film ? note('i-film', t('Shown by the engine of Edge that is part of Windows: it can play protected video and music. It has its own sign-in, and Solby does not block ads or fill passwords here.')) : '') +
           (perms.length ? sep + label(t('Permissions')) + perms.map((p) => '<div class="srow" style="border:0;min-height:34px">' + icon((PERM[p.kind] || ['i-ext'])[0], 16) + '<span class="grow cut">' + esc(PERM[p.kind] ? t(PERM[p.kind][2]) : p.kind.startsWith('external:') ? t('Open {app} links', { app: p.kind.slice(9) }) : p.kind) + '</span><span class="soft">' + esc(p.value === 'allow' ? t('Allowed') : t('Blocked')) + '</span></div>').join('') : '') +
-          (x.local ? '' : sep + (perms.length || x.odd ? row('site-reset', 'i-restore', t('Reset permissions')) : '') + row('site-clear', 'i-trash', t('Clear this site’s data'), { sub: t('Cookies and storage; you will be signed out') })) + '</div>'
+          (x.local ? '' : sep + (perms.length || x.odd ? row('site-reset', 'i-restore', t('Reset permissions')) : '') + row('site-clear', 'i-trash', t('Clear this site’s data'), { sub: t('Cookies and storage; you will be signed out') }) +
+            (ST.film && x.secure && !x.odd && !x.internal ? (x.film ? row('film', 'i-globe', t('Open as an ordinary page'), { v: '0', sub: t('With Solby’s own engine, protected video will not play') }) : row('film', 'i-film', t('The video does not play?'), { v: '1', sub: t('Open this site with the engine of Edge') })) : '')) + '</div>'
       };
     },
 
@@ -526,7 +528,7 @@
     SolbyTheme.apply(x && x.private ? 'night' : ST.sky.phase, ST.look);
     const l = ST.layer;
     const spec = l && LAYERS[l.kind] ? LAYERS[l.kind](l) : null;
-    if (!spec) { root.innerHTML = ''; shownSig = ''; shownKey = ''; sentRect = ''; return; }
+    if (!spec) { root.innerHTML = ''; shownSig = ''; shownKey = ''; sentRect = ''; sentBox = ''; return; }
     const modal = l.mode === 'modal';
     document.body.classList.toggle('modal', modal);
     const stem = spec.stem !== false;
@@ -574,6 +576,14 @@
       const s = JSON.stringify(o);
       if (s !== sentRect) { sentRect = s; solby.send('overlay:size', o); }
     }
+    // Where the card itself is: a film lies in a window above this one and has to leave the place free.
+    if (ST.film) {
+      const box = $('box');
+      const st = box.querySelector('.kstem');
+      const o = { key: ST.layerKey, x: modal ? box.offsetLeft : +root.dataset.left, y: modal ? box.offsetTop : +root.dataset.top, w: box.offsetWidth, h: box.offsetHeight, r: Math.min(26, parseFloat(getComputedStyle(box).borderTopLeftRadius) || 0, box.offsetHeight / 2), stem: st ? st.offsetLeft + st.offsetWidth / 2 : 0 };
+      const s = JSON.stringify(o);
+      if (s !== sentBox) { sentBox = s; solby.send('overlay:box', o); }
+    }
   }
 
   // ---------- actions ----------
@@ -604,6 +614,7 @@
       case 'popups': return send('popups', { act: v, i: Math.max(0, (activeTab() || { stopped: 1 }).stopped - 1) });
       case 'site-reset': send('site:reset'); return send('pop:close');
       case 'site-clear': return send('site:clear');
+      case 'film': return send('film', v === '1');
       case 'clear': { const x = tabOf(+v); return x && send('vol:set', { id: x.id, clear: !x.clear }); }
       case 'keep': { const x = tabOf(+v); return x && send('vol:set', { id: x.id, keep: !x.keep }); }
       case 'perm': {

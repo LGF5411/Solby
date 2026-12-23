@@ -107,7 +107,7 @@ function newView(t, given) {
 function ensure(t) {
   if (C.wcOf(t)) return t.view;
   if (t.view) destroyView(t);
-  const nav = t.nav;
+  const nav = C.film.wants(t.url) ? null : t.nav;
   t.nav = null;
   t.parked = false;
   newView(t);
@@ -125,6 +125,8 @@ function go(t, url, typed) {
   if (!C.wcOf(t)) { t.url = url; t.nav = null; t.typedFirst = !!typed; ensure(t); return; }
   const v = C.verdict(url, t);
   if (v) { block(t, url, v); return; }
+  if (C.film.wants(url)) { C.film.open(t, url); return; }
+  C.film.leave(t);
   t.blocked = null;
   t.error = null;
   const now = t.view.webContents.getURL();
@@ -136,6 +138,7 @@ function go(t, url, typed) {
 }
 
 function block(t, url, v) {
+  C.film.leave(t);
   t.blocked = v;
   t.url = url;
   t.title = C.t('Stopped') + ': ' + v.host;
@@ -147,6 +150,7 @@ function block(t, url, v) {
 }
 
 function fail(t, code, desc, url) {
+  C.film.leave(t);
   t.want = null;
   t.error = { code, desc, url };
   t.url = url;
@@ -192,6 +196,7 @@ function wire(t, wc) {
     if (!free) t.touch = 0; // one click, one window
     if (d.disposition === 'new-window') return { action: 'allow', outlivesOpener: true, overrideBrowserWindowOptions: popupOptions() };
     const opt = { activate: d.disposition !== 'background-tab', after: t };
+    if (C.film.wants(d.url)) { addTab({ url: d.url }, opt); return { action: 'deny' }; }
     // The new page belongs to its opener until something really loads, so the tab starts as an empty one.
     return { action: 'allow', outlivesOpener: true, createWindow: (o) => { C.applySignin(o.webContents, d.url); return addTab({ url: 'about:blank' }, Object.assign(opt, { given: o, want: d.url })).view.webContents; } };
   });
@@ -217,11 +222,13 @@ function wire(t, wc) {
   wc.on('did-create-window', (pw) => wirePopup(pw, t));
   // A web page may not walk into Solby's own pages or into files on this computer.
   const fence = (e, url) => { if (/^(solby|file):/i.test(url) && !/^(solby|file):/i.test(wc.getURL())) e.preventDefault(); };
-  wc.on('will-navigate', (e) => fence(e, e.url));
-  wc.on('will-redirect', (e) => { if (e.isMainFrame && /^(solby|file):/i.test(e.url)) e.preventDefault(); }); // only sites redirect, whatever is on the screen now
+  // A link to Netflix and the like: the same tab, another engine (film.js).
+  const film = (e) => { if (e.isMainFrame !== false && !e.defaultPrevented && C.film.wants(e.url)) { e.preventDefault(); setImmediate(() => { if (C.wcOf(t) === wc) go(t, e.url); }); } };
+  wc.on('will-navigate', (e) => { fence(e, e.url); film(e); });
+  wc.on('will-redirect', (e) => { if (e.isMainFrame && /^(solby|file):/i.test(e.url)) e.preventDefault(); else film(e); }); // only sites redirect, whatever is on the screen now
   wc.on('focus', () => { if (C.alive(C.win)) C.win.webContents.send('page-focus'); if (S.split && t.id !== S.active && C.splitPair() && C.splitPair().includes(t)) activate(t); });
-  wc.on('did-start-loading', () => { t.loading = true; C.broadcast(); });
-  wc.on('did-stop-loading', () => { t.loading = false; t.want = null; nav(t); C.broadcast(); });
+  wc.on('did-start-loading', () => { if (t.film) return; t.loading = true; C.broadcast(); });
+  wc.on('did-stop-loading', () => { if (t.film) return; t.loading = false; t.want = null; nav(t); C.broadcast(); });
   C.watchSignin(wc);
   wc.on('did-navigate', (_e, url) => {
     // Only now is the old page gone. (A link that turns into a download or opens an app changes nothing.)
@@ -245,7 +252,7 @@ function wire(t, wc) {
     saveSoon();
     C.broadcast();
   });
-  wc.on('audio-state-changed', (e) => { t.audible = !!e.audible; t.seen = C.now(); C.broadcast(); });
+  wc.on('audio-state-changed', (e) => { if (t.film) return; t.audible = !!e.audible; t.seen = C.now(); C.broadcast(); });
   wc.on('did-fail-load', (_e, code, desc, url, isMain) => {
     if (!isMain || t.blocked || C.isInternal(url)) return;
     if (t.restarting === url) { t.restarting = ''; return; } // starting again under Google's sign-in name (session.js)
@@ -276,7 +283,7 @@ function cleanPast(t, url) {
   const h = wc && wc.navigationHistory;
   if (!h) return;
   try {
-    const warn = /^solby:\/\/(blocked|error)/;
+    const warn = /^solby:\/\/(blocked|error|film)/;
     for (let i = h.getActiveIndex(); i > 0; i--) {
       const prev = h.getEntryAtIndex(i - 1).url;
       const failed = prev === t.failedHttps || (warn.test(url) && t.error && prev === t.error.url); // https didn't answer and http did: one page, one entry
@@ -290,7 +297,7 @@ function cleanPast(t, url) {
 function arrived(t, url, inPage) {
   if (!inPage) cleanPast(t, url);
   if (t.upgrade) t.upgrade.open = false;
-  if (/^solby:\/\/(blocked|error)/.test(url)) { t.want = null; nav(t); C.broadcast(); return; }
+  if (/^solby:\/\/(blocked|error|film)/.test(url)) { t.want = null; nav(t); C.broadcast(); return; }
   const changedSite = C.hostOf(url) !== C.hostOf(t.url);
   const moved = t.url !== url;
   t.url = url;
@@ -322,13 +329,14 @@ function arrived(t, url, inPage) {
 
 function applyZoom(t) {
   const wc = C.wcOf(t);
-  if (!wc) return;
+  if (!wc || t.film) return;
   const z = (!t.private && C.settings.data.zooms[C.hostOf(t.url)]) || 0;
   if (wc.getZoomLevel() !== z) wc.setZoomLevel(z);
   t.zoom = Math.round(wc.getZoomFactor() * 100);
 }
 
 function nav(t) {
+  if (t.film) { t.canBack = t.film.back; t.canFwd = t.film.fwd; return; }
   const wc = C.wcOf(t);
   const h = wc && wc.navigationHistory;
   t.canBack = !!(h && h.canGoBack());
@@ -400,7 +408,7 @@ function setSpace(id) {
 // Where the tab has been, to bring it back later. A page that was written by another page can't be fetched again.
 function pastOf(t) {
   const wc = C.wcOf(t);
-  if (!wc || t.blocked || t.error || !/^(https?|file|solby):/i.test(t.url)) return null;
+  if (!wc || t.film || t.blocked || t.error || !/^(https?|file|solby):/i.test(t.url)) return null;
   try { return { entries: wc.navigationHistory.getAllEntries(), index: wc.navigationHistory.getActiveIndex() }; } catch (e) { return null; }
 }
 
@@ -463,6 +471,7 @@ function closeTab(id, sure) {
 }
 
 function destroyView(t) {
+  C.film.leave(t);
   if (!t.view) return;
   const v = t.view;
   t.view = null;
@@ -586,7 +595,7 @@ function maybeRest() {
   const D = C.settings.data;
   const cur = C.activeTab();
   const inView = splitPair() || [cur];
-  if (C.alive(C.win) && C.win.isFocused()) inView.forEach((t) => { if (t) t.seen = C.now(); }); // being read right now
+  if (C.film.focused()) inView.forEach((t) => { if (t) t.seen = C.now(); }); // being read right now
   if (!D.rest) return;
   const b = new Date();
   b.setHours(4, 0, 0, 0);
@@ -831,6 +840,6 @@ const popupOf = (wc) => { const w = BrowserWindow.fromWebContents(wc); return w 
 Object.assign(C, {
   inSpace, shown, pageTitle, saveTabs: save, restoreSession, addTab, ensure, go, block, fail, select, setSpace, closeTab, closeMany, reopenClosed, togglePin, moveTab,
   sendToSpace, duplicate, cycle, nth, splitPair, split, splitAt, maybeRest, restoreYesterday, restoreAllYesterday, mayLeaveAll, park, canPark, memoryList, tidy, freeze, wake, enterMatch, exitMatch,
-  applyZoom, nav, popupOf, destroyView, touched, mayOpen,
+  applyZoom, nav, activate, popupOf, destroyView, touched, mayOpen,
   SPACE_NAMES: { home: 'Home', work: 'Work', cinema: 'Cinema', play: 'Play' }
 });

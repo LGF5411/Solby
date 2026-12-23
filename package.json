@@ -1,7 +1,7 @@
 {
   "name": "solby",
   "productName": "Solby",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Solby — a calm browser that follows the sun. A sibling of Lobby.",
   "main": "src/main/main.js",
   "author": "Andrii",
@@ -11,6 +11,7 @@
     "start": "electron .",
     "check": "node scripts/check.js",
     "smoke": "node scripts/smoke.js",
+    "cinema": "dotnet build cinema/Cinema.csproj -c Release -o out/cinema",
     "dist": "electron-builder --win --x64 --publish never"
   },
   "dependencies": {
@@ -53,6 +54,18 @@
     ],
     "asarUnpack": [
       "**/*.node"
+    ],
+    "extraResources": [
+      {
+        "from": "out/cinema",
+        "to": "cinema",
+        "filter": [
+          "solby-cinema.exe",
+          "solby-cinema.exe.config",
+          "Microsoft.Web.WebView2.Core.dll",
+          "WebView2Loader.dll"
+        ]
+      }
     ],
     "publish": [
       {

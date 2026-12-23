@@ -241,7 +241,7 @@
     drawAddress(x);
 
     const web = !!(x && !x.internal && !x.blocked && !x.error && /^https?:/i.test(x.url));
-    $('quiet').hidden = !web;
+    $('quiet').hidden = !web || x.film; // Quiet does not reach the engine of Edge
     if (web) {
       const n = (x.supported ? 0 : x.ads) + x.trk;
       $('quieticon').setAttribute('href', !ST.quiet.on ? '#i-shield' : x.supported ? '#i-heart' : '#i-shield-ok');

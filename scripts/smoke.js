@@ -1,6 +1,6 @@
 'use strict';
 // npm run smoke — opens Solby with throwaway profiles, walks through it (scripts/walk/*.js) and reports what works.
-// Each part runs in its own browser, side by side. On Linux with ImageMagick the parts with screens and passwords also save pictures to
+// Each part runs in its own browser, side by side. On Linux with ImageMagick the parts with screens, passwords and films also save pictures to
 // ./smoke-shots; without a screen every part gets its own virtual one (xvfb-run).
 const { spawn } = require('child_process');
 const fs = require('fs');
@@ -17,9 +17,11 @@ if (shots) fs.mkdirSync(shots, { recursive: true });
 const run = (part) => new Promise((done) => {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'solby-smoke-'));
   const report = path.join(profile, 'walk.json');
-  const env = Object.assign({}, process.env, { SOLBY_DEV: path.join(__dirname, 'walk.js'), SOLBY_PART: part, SOLBY_USERDATA: profile, SOLBY_OUT: report, SOLBY_SHOTS: /screens|passwords/.test(part) ? shots : '' });
+  const env = Object.assign({}, process.env, { SOLBY_DEV: path.join(__dirname, 'walk.js'), SOLBY_PART: part, SOLBY_USERDATA: profile, SOLBY_OUT: report, SOLBY_SHOTS: /screens|passwords|film/.test(part) ? shots : '' });
+  if (/film-live/.test(part)) env.SOLBY_CINEMA_DEBUG = '1';
+  if (/9-film/.test(part)) Object.assign(env, { SOLBY_FILM_HELPER: path.join(__dirname, 'fake-cinema.js'), SOLBY_FILM_NODE: process.execPath, SOLBY_FILM_LOG: path.join(profile, 'film.log') });
   const net = /net/.test(part);
-  const named = net || /passwords/.test(part); // sites with names of their own: *.solby-test.com is this computer
+  const named = net || /passwords|film/.test(part); // sites with names of their own: *.solby-test.com is this computer
   if (net) Object.assign(env, { SOLBY_SMOKE: '1', SOLBY_SIGNIN_TEST: 'accounts.solby-test.com' });
   if (named) env.NO_PROXY = env.no_proxy = [env.NO_PROXY || env.no_proxy, '.solby-test.com'].filter(Boolean).join(',');
   const args = (named ? ['--host-resolver-rules=MAP *.solby-test.com 127.0.0.1'] : []).concat([root], process.platform === 'linux' ? ['--no-sandbox'] : []);

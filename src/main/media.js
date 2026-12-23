@@ -14,6 +14,7 @@ function applyVolume(t) {
   if (!site && t.volHost !== C.hostOf(t.url)) { t.vol = 100; t.clear = false; }
   t.volHost = C.hostOf(t.url);
   const v = C.volOf(t);
+  if (t.film) { C.film.tell(t, 'mute', { on: v.vol === 0 }); return; }
   wc.setAudioMuted(v.vol === 0);
   const msg = { gain: v.vol / 100, clear: v.clear };
   try { wc.mainFrame.framesInSubtree.forEach((f) => { try { f.send('solby:vol', msg); } catch (e) { /* frame gone */ } }); } catch (e) { /* page gone */ }
@@ -105,7 +106,7 @@ function arriving(t) { if (t.autoPip) { t.autoPip = false; pip(t, false); } }
 async function screenshot() {
   const t = C.activeTab();
   const wc = C.wcOf(t);
-  if (!wc) return;
+  if (!wc || C.film.cannot(t)) return;
   const img = await wc.capturePage();
   if (img.isEmpty()) return;
   const png = img.toPNG();

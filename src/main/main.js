@@ -25,6 +25,7 @@ const { Danger } = require('./danger');
 const { GameWatch } = require('./match');
 const { Updater } = require('./updater');
 const I18N = require('../renderer/i18n');
+require('./film');
 require('./view');
 require('./tabs');
 require('./session');
@@ -134,6 +135,7 @@ function openFav(id, how) {
 function openFind() {
   const t = C.activeTab();
   if (!C.wcOf(t)) return;
+  if (t.film) { C.toast(C.t('Click the page and press Ctrl+F: it has a search of its own'), 'i-search'); return; }
   S.find = { tabId: t.id, text: S.find ? S.find.text : S.lastFind || '', at: 0, of: 0 };
   S.pop = { kind: 'find', mode: 'float', key: 'find' + C.now(), anchor: null, data: {} };
   C.broadcast();
@@ -161,6 +163,13 @@ C.zoom = (step) => {
   const t = C.activeTab();
   const wc = C.wcOf(t);
   if (!wc) return;
+  if (t.film) { // Edge counts in factors, not in levels
+    const by = step === 0 ? 1 : Math.max(0.25, Math.min(5, (t.zoom || 100) / 100 * Math.pow(1.2, step)));
+    t.zoom = Math.round(by * 100);
+    C.film.tell(t, 'zoom', { by });
+    C.broadcast();
+    return;
+  }
   const z = step === 0 ? 0 : Math.max(-4, Math.min(5, wc.getZoomLevel() + step));
   wc.setZoomLevel(z);
   t.zoom = Math.round(wc.getZoomFactor() * 100);
@@ -174,6 +183,11 @@ function navAct(a) {
   const t = C.activeTab();
   const wc = C.wcOf(t);
   if (!wc) return;
+  if (t.film) {
+    if (a === 'back' && !t.film.back && t.back && C.tabById(t.back)) C.closeTab(t.id);
+    else C.film.tell(t, { back: 'back', fwd: 'forward', stop: 'stop' }[a] || 'reload');
+    return;
+  }
   const H = wc.navigationHistory;
   const step = (d) => { const e = H.getEntryAtIndex(H.getActiveIndex() + d); if (e) C.applySignin(wc, e.url); };
   if (a === 'back' && H.canGoBack()) { step(-1); H.goBack(); }
@@ -273,7 +287,7 @@ C.handleKey = (i, from) => {
   return false;
 };
 
-function devtools() { const wc = C.wcOf(C.activeTab()); if (wc) wc.openDevTools({ mode: 'detach' }); }
+function devtools() { if (C.film.cannot(C.activeTab())) return; const wc = C.wcOf(C.activeTab()); if (wc) wc.openDevTools({ mode: 'detach' }); }
 
 // ---------- menus ----------
 const clean = (tpl) => tpl.filter((x, i, a) => !(x.type === 'separator' && (i === 0 || i === a.length - 1 || a[i - 1].type === 'separator')));
@@ -356,7 +370,7 @@ function tabMenu(id, at) {
     { id: 'reload', icon: 'i-reload', label: T('Reload') }, { id: 'dup', icon: 'i-copy', label: T('Duplicate') },
     !t.private && { id: 'pin', icon: 'i-tack', label: t.pinned ? T('Unpin') : T('Pin') },
     web && { id: 'mute', icon: v.vol === 0 ? 'i-vol' : 'i-mute', label: v.vol === 0 ? T('Unmute') : T('Mute'), key: t.active ? 'Ctrl+M' : '' },
-    web && { id: 'vol', icon: 'i-vol', label: T('Volume…') },
+    web && !t.film && { id: 'vol', icon: 'i-vol', label: T('Volume…') },
     t.id !== S.active && { id: 'split', icon: 'i-split', label: T('Open side by side') },
     t.view && t.id !== S.active && C.canPark(t) && { id: 'sleep', icon: 'i-moon', label: T('Put to sleep') },
     !t.pinned && { sep: true },
@@ -378,7 +392,7 @@ function tabAct(d) {
   S.pop = null;
   if (!t) { C.broadcast(); return; }
   const row = C.shown().filter((x) => !x.pinned);
-  if (a === 'reload') { if (t.blocked || t.error || !t.view) C.go(t, t.error ? t.error.url : t.url); else t.view.webContents.reload(); }
+  if (a === 'reload') { if (t.blocked || t.error || !t.view) C.go(t, t.error ? t.error.url : t.url); else if (t.film) C.film.tell(t, 'reload'); else t.view.webContents.reload(); }
   else if (a === 'dup') C.duplicate(t.id);
   else if (a === 'pin') C.togglePin(t.id);
   else if (a === 'mute') C.toggleMute(t);
@@ -430,9 +444,11 @@ function setupIpc() {
   on('omni:pick', (d) => { if (d && S.pop && S.pop.kind === 'suggest') C.omniPick(S.pop.data.items[d.i], d.how || ''); });
   on('omni:blur', () => setTimeout(() => { if (S.pop && S.pop.kind === 'suggest') { S.pop = null; C.broadcast(); } }, 180));
   on('omni:leave', () => { if (S.pop && S.pop.kind === 'suggest') S.pop = null; C.focusPage(); C.broadcast(); });
-  on('pop', (d) => { if (!d) return; S.backToFrame = !!d.back; C.openPop(String(d.kind), d.anchor, d.data); });
+  on('pop', (d) => { if (!d) return; if (d.kind === 'vol' && d.data) { const t = C.tabById(d.data.id); if (t && t.film) { C.toggleMute(t); return; } } S.backToFrame = !!d.back; C.openPop(String(d.kind), d.anchor, d.data); });
   on('pop:close', () => C.closePop());
-  on('overlay:size', (r) => { if (rectOk(r) && r.key === S.layerKey) { if (!S.overlayOn && r.key.startsWith('pw:')) C.pwSeen(); C.overlayAttach(r); if (r.focus) C.overlay.webContents.focus(); if (S.pop && r.key.startsWith('find:')) S.pop.seen = true; } });
+  on('overlay:box', (r) => { if (rectOk(r) && r.key === S.layerKey) C.film.card(r); });
+  on('film', (yes) => { const t = C.activeTab(); C.closePop(); if (t) C.film.choose(t, !!yes); });
+  on('overlay:size', (r) => { if (rectOk(r) && r.key === S.layerKey) { if (!S.overlayOn && r.key.startsWith('pw:')) C.pwSeen(); C.overlayAttach(r); if (r.focus) { C.film.release(); C.overlay.webContents.focus(); } if (S.pop && r.key.startsWith('find:')) S.pop.seen = true; } });
   on('win', (a) => {
     if (a === 'min') C.win.minimize();
     else if (a === 'max') { if (C.win.isMaximized()) C.win.unmaximize(); else C.win.maximize(); }
@@ -489,10 +505,11 @@ function setupIpc() {
     const wc = C.wcOf(t);
     if (!o || !wc) return;
     C.closePop();
+    if (t.film) C.film.tell(t, 'forget', { origin: o });
     await wc.session.clearStorageData({ origin: o }).catch(() => {});
     const host = C.hostOf(o);
     for (const c of await wc.session.cookies.get({ url: o }).catch(() => [])) await wc.session.cookies.remove((c.secure ? 'https://' : 'http://') + c.domain.replace(/^\./, '') + c.path, c.name).catch(() => {});
-    wc.reload();
+    if (!t.film) wc.reload();
     C.toast(C.t('Data of {host} cleared', { host }), 'i-trash');
   });
   on('guard', (a) => {
@@ -529,7 +546,7 @@ function setupIpc() {
     C.closePop();
     if (a === 'devtools') devtools();
     else if (a === 'shot') setTimeout(C.screenshot, 120);
-    else if (a === 'print') { const wc = C.wcOf(t); if (wc) wc.print(); }
+    else if (a === 'print') { const wc = C.wcOf(t); if (wc && !C.film.cannot(t)) wc.print(); }
     else if (a === 'find') openFind();
     else if (a === 'translate' && t && /^https?:/i.test(t.url)) translate(t);
     else if (a === 'split') C.split();
@@ -591,7 +608,7 @@ function start() {
   C.quiet.install();
   C.games = new GameWatch({
     auto: () => C.settings.data.matchAuto,
-    focused: () => C.alive(C.win) && C.win.isFocused(),
+    focused: () => C.film.focused(),
     onGame: (yes) => { if (yes) C.enterMatch('auto'); else if (S.match.on && S.match.reason === 'auto') C.exitMatch(); }
   });
   C.games.start();

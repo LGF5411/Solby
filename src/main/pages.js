@@ -42,7 +42,7 @@ function settingsData() {
   const pick = {};
   for (const k of Object.keys(settings.DEFAULTS)) if (!['perms', 'sites', 'zooms', 'today', 'v', 'lastRest', 'image'].includes(k)) pick[k] = D[k];
   return {
-    data: pick, look: look(), phase: C.sky(C.now()).phase, lang: C.lang, version: app.getVersion(), chrome: process.versions.chrome, platform: process.platform,
+    data: pick, look: look(), phase: C.sky(C.now()).phase, lang: C.lang, version: app.getVersion(), chrome: process.versions.chrome, platform: process.platform, film: C.film.able(),
     engines: Object.keys(settings.ENGINES).map((k) => ({ key: k, name: settings.ENGINES[k].name })),
     places: Object.keys(sun.PLACES).map((k) => ({ key: k, name: C.t(sun.PLACES[k].name) })).sort((a, b) => a.name.localeCompare(b.name, C.lang)), placeNow: C.t(sun.PLACES[sun.resolve(D.place)].name),
     accents: settings.ACCENTS, sleeps: settings.SLEEP, browsers: browsers().map((b) => ({ id: b.id, name: b.name, count: b.count })),
@@ -105,6 +105,7 @@ function change(key, value) {
   C.settings.save();
   if (key === 'lang') C.useLang();
   if (key === 'quietOn' && value && C.quiet) C.quiet.maybe();
+  if (/^film/.test(key)) S.tabs.forEach((t) => { if (t.film ? !C.film.wants(t.url) : !!C.wcOf(t) && !t.blocked && !t.error && C.film.wants(t.url)) C.go(t, t.url); }); // open tabs follow at once
   if (key === 'danger' && value && C.danger) C.danger.refresh();
   if (key === 'sleepOn' || key === 'memLimit') C.tidy();
   S.pageKey = '';
@@ -115,6 +116,7 @@ function change(key, value) {
 const ASK = {
   today: todayData,
   info: (t) => (t ? { url: t.url, host: C.hostOf(t.url), blocked: t.blocked || null, error: t.error || null, plain: !!(t.error && t.plain && t.plain.url === t.error.url), strict: guard.known(C.hostOf(t.url)), phase: C.sky(C.now()).phase, look: look(), lang: C.lang } : null),
+  film: (t) => (t && t.film ? Object.assign(C.film.info(t), { look: look(), lang: C.lang, phase: 'night' }) : null),
   settings: settingsData,
   set: (_t, d) => !!d && change(String(d.key), d.value),
   history: (_t, d) => C.hist.page(String((d && d.q) || '').slice(0, 200), Math.max(0, +(d && d.from) || 0), Math.max(200, Math.min(5000, +(d && d.size) || 200))),
@@ -136,6 +138,7 @@ const TELL = {
     C.toast(C.t('Removed from the new tab'), 'i-check', { label: C.t('Undo'), run: () => { C.settings.data.hiddenSites = C.settings.data.hiddenSites.filter((x) => x !== origin); C.settings.save(); C.refreshPages(); } });
   },
   yesterday: () => C.openPop('y', S.anchors.y),
+  filmAct: (t, what) => C.film.act(t, String(what || '')),
   retry: (t) => { if (t) { const u = t.error ? t.error.url : t.url; t.error = null; C.go(t, u); } },
   proceed: (t) => C.trustOnce(t),
   open: (_t, d) => C.openPage(String((d && d.page) || ''), String((d && d.section) || '')),
@@ -166,6 +169,7 @@ const ALLOW = {
   today: ['today', 'set', 'import', 'pickImage', 'focus', 'go', 'hide', 'yesterday', 'open', 'welcomed'],
   error: ['info', 'retry', 'proceed'],
   blocked: ['info'],
+  film: ['film', 'filmAct'],
   settings: Object.keys(ASK).concat(Object.keys(TELL), 'bringPasswords'), // the passwords themselves only on their own page
   history: ['settings', 'history', 'historyRemove', 'go', 'open'],
   passwords: ['settings', 'set', 'go', 'open', 'pwList', 'pwShow', 'pwCopy', 'pwSave', 'pwMake', 'pwImport', 'pwImportDone', 'pwExport', 'pwCheck', 'pwWipe', 'pwRemove', 'pwNeverRemove', 'pwAside'],
@@ -187,7 +191,7 @@ function setupPages() {
     const what = m && String(m.what);
     const t = who(e, what);
     if (!t || !Object.prototype.hasOwnProperty.call(ASK, what)) return null;
-    if (t.private && what !== 'today' && what !== 'info') return null;
+    if (t.private && !['today', 'info', 'film'].includes(what)) return null;
     try { return await ASK[what](t, m.data); } catch (err) { console.error('[page]', what, err); return null; }
   });
   ipcMain.on('page:tell', (e, m) => {

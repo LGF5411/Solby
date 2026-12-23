@@ -36,6 +36,7 @@ const DEFAULTS = {
   matchAuto: true, matchDeep: false, memLimit: 0,
   sleepOn: true, neverSleep: [], rest: true, lastRest: 0,
   dlDir: '', dlAsk: false,
+  film: true, filmOn: [], filmOff: [], filmTold: false,
   savePass: true, fillPass: true, pwChecked: 0, pwAside: '',
   hiddenSites: [], today: { date: '', ads: 0, trk: 0 }, welcomed: false
 };
@@ -57,6 +58,7 @@ const RULES = {
   showYesterday: bool, showSky: bool, showAccount: bool, showSpaces: bool,
   clock: oneOf('big', 'small', 'off'), scene: oneOf('sky', 'plain', 'image'), showDetails: bool, showSites: bool, showFavs: bool,
   quietOn: bool, support: hosts, allowHosts: hosts, httpHosts: hosts, popHosts: hosts, neverSleep: hosts,
+  film: bool, filmOn: hosts, filmOff: hosts, filmTold: bool,
   guard: oneOf('calm', 'balanced', 'strict'), danger: bool, httpsFirst: bool,
   matchAuto: bool, matchDeep: bool, memLimit: oneOf(0, 1024, 2048, 4096, 8192), sleepOn: bool, rest: bool, dlAsk: bool, welcomed: bool, savePass: bool, fillPass: bool
 };

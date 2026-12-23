@@ -1,15 +1,19 @@
-# Tries the film window (cinema/) on a real Windows whenever it changes.
-name: Cinema
+# The film window (cinema/) on a real Windows whenever it or its side in Solby changes: quicker than the whole build.
+name: Film window
 
 on:
   push:
-    paths: ['cinema/**', 'scripts/try-cinema.js', '.github/workflows/cinema.yml']
+    paths: ['cinema/**', 'src/main/film.js', 'scripts/walk/a-film-live.js', '.github/workflows/cinema.yml']
 
 permissions:
   contents: read
 
+concurrency:
+  group: film-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  try:
+  live:
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -21,14 +25,16 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: dotnet build cinema/Cinema.csproj -c Release -o out/cinema
+      - run: npm run cinema
         env:
           DOTNET_CLI_TELEMETRY_OPTOUT: 1
-      - run: npx electron scripts/try-cinema.js out/cinema shots
+      - run: npm run smoke film
+        env:
+          SOLBY_SHOTS: ${{ github.workspace }}\shots
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: Cinema pictures
+          name: Film pictures
           path: shots/*.png
           if-no-files-found: ignore
           retention-days: 7

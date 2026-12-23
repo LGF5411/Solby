@@ -40,6 +40,12 @@ jobs:
       - name: Check
         run: npm run check
 
+      # The small program that shows protected films with the engine of Edge (cinema/). It is packed next to Solby.
+      - name: Film window
+        run: npm run cinema
+        env:
+          DOTNET_CLI_TELEMETRY_OPTOUT: 1
+
       # Calls into Windows by hand (koffi): a wrong one would close the whole browser, so they run here for real.
       - name: Windows Hello and the private copy
         run: npx electron scripts/try-hello.js hello.json

@@ -103,6 +103,7 @@ function layout() {
   if (S.fullscreen) {
     const [w, h] = C.win.getContentSize();
     put(t, { x: 0, y: 0, w, h }, 0);
+    C.film.sync();
     return;
   }
   const r = S.sheet;
@@ -113,6 +114,7 @@ function layout() {
     put(pair[0], { x: r.x, y: r.y, w: left, h: r.h }, RADIUS);
     put(pair[1], { x: r.x + left + GAP, y: r.y, w: r.w - GAP - left, h: r.h }, RADIUS);
   } else put(t, r, RADIUS);
+  C.film.sync();
 }
 
 // Which pages are on screen right now: the active one and, side by side, its partner.
@@ -125,6 +127,7 @@ function attach() {
   for (const v of want) if (!have.has(v)) C.win.contentView.addChildView(v);
   raiseOverlay();
   layout();
+  C.film.sync(); // without an active page layout() has nothing to do, but the films still have to go
 }
 
 function setFullscreen(on, host) {
@@ -149,6 +152,8 @@ function relayoutShell() {
 }
 
 function exitPageFullscreen() {
+  const t = C.activeTab();
+  if (t && t.film) { C.film.tell(t, 'unfull'); return; }
   const wc = C.wcOf(C.activeTab());
   if (wc) wc.executeJavaScript('document.fullscreenElement ? document.exitFullscreen().catch(() => 0) : 0', true).catch(() => {});
 }
@@ -163,6 +168,7 @@ function overlayAttach(r) {
   if (!C.alive(C.win) || !C.overlay) return;
   C.overlay.setBounds({ x: Math.round(r.x), y: Math.round(r.y), width: Math.max(1, Math.round(r.w)), height: Math.max(1, Math.round(r.h)) });
   if (!S.overlayOn) { C.win.contentView.addChildView(C.overlay); S.overlayOn = true; }
+  C.film.sync();
 }
 
 function overlayDetach() {
@@ -170,6 +176,7 @@ function overlayDetach() {
   if (C.overlay.webContents.isFocused()) setImmediate(focusPage);
   if (C.alive(C.win)) C.win.contentView.removeChildView(C.overlay);
   S.overlayOn = false;
+  C.film.sync();
 }
 
 // One layer at a time. What the person opened wins; then what Solby needs to ask or say.
@@ -218,12 +225,15 @@ function syncLayer(layer) {
   if (layer.mode === 'modal') {
     overlayAttach({ x: 0, y: 0, w: S.winSize.w, h: S.winSize.h });
     raiseOverlay();
+    C.film.release();
     C.overlay.webContents.focus();
   } else overlayDetach(); // it comes back with the card's own size (overlay:size)
 }
 
 function focusPage() {
-  const wc = C.wcOf(C.activeTab());
+  const t = C.activeTab();
+  if (t && t.film) { if (C.film.focused()) C.film.tell(t, 'focus'); return; }
+  const wc = C.wcOf(t);
   if (wc && C.alive(C.win) && C.win.isFocused()) wc.focus();
 }
 
@@ -261,6 +271,7 @@ function focusOmni(text, fresh) {
   if (S.fullscreen) { if (!S.f11) return; S.f11 = false; setFullscreen(false); }
   // Send the new state first, so the address bar shows the tab that is active now (empty for a new tab).
   if (bTimer) { clearTimeout(bTimer); bTimer = null; flush(); }
+  C.film.release();
   C.win.webContents.focus();
   C.win.webContents.send('focus-omni', { text: text || '', fresh: !!fresh });
 }
@@ -354,7 +365,7 @@ function pub(t, n) {
     blocked: t.blocked || null, error: t.error ? { code: String(t.error.code), desc: t.error.desc } : null,
     site: C.siteOf(u), coming: !!t.want || (!!t.given && !t.came), secure: (/^https:/i.test(u) && !t.badCert) || internal, stopped: t.popups ? t.popups.length : 0, odd: !!t.odd, badCert: !!t.badCert, local: /^file:/i.test(u), internal, ads: t.ads, trk: t.trk,
     canBack: !!t.canBack, canFwd: !!t.canFwd, lobby: C.hostOf(u) === C.LOBBY_HOST,
-    supported: C.listOf(t, 'support').includes(C.siteOf(u)), zoom: t.zoom || 100, fav: !internal && !!C.favs.find(u)
+    supported: C.listOf(t, 'support').includes(C.siteOf(u)), zoom: t.zoom || 100, film: !!t.film, fav: !internal && !!C.favs.find(u)
   };
 }
 
@@ -386,7 +397,7 @@ function snapshot() {
     sitePerms: t ? sitePerms(t) : [], key: C.pwKey(t),
     toast: S.toast, find: S.find ? { text: S.find.text, at: S.find.at || 0, of: S.find.of || 0 } : null,
     update: S.update,
-    fullscreen: S.fullscreen, maximized: C.win.isMaximized(), focused: C.win.isFocused(),
+    fullscreen: S.fullscreen, maximized: C.win.isMaximized(), focused: C.film.focused(), film: C.film.able(),
     win: S.winSize, anchors: S.anchors, pop: S.pop ? S.pop.kind : ''
   };
 }

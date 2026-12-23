@@ -9,7 +9,7 @@ const guard = require('./guard');
 const signin = require('./signin');
 const { S } = C;
 
-const PAGE_HOSTS = new Set(['today', 'blocked', 'error', 'settings', 'history', 'favourites', 'passwords']);
+const PAGE_HOSTS = new Set(['today', 'blocked', 'error', 'settings', 'history', 'favourites', 'passwords', 'film']);
 
 // ---------- is this address safe to open? ----------
 // Full stop only for real danger: a known phishing or malware address, or a fake of a known brand.
@@ -169,7 +169,7 @@ function pages(ses, secret) {
     // solby://today/assets/… is the same as solby://assets/…: a page must get fonts from its own address, others are refused.
     const shared = u.hostname === 'assets' || rel.startsWith('assets/');
     if (shared) rel = rel.replace(/^assets\//, '');
-    if (u.hostname !== 'assets' && (!PAGE_HOSTS.has(u.hostname) || (secret && !['today', 'blocked', 'error'].includes(u.hostname)))) return none();
+    if (u.hostname !== 'assets' && (!PAGE_HOSTS.has(u.hostname) || (secret && !['today', 'blocked', 'error', 'film'].includes(u.hostname)))) return none();
     // The person's own new-tab picture: one fixed name, whatever file it is.
     if (rel === 'own-image') return C.settings.data.image && !secret ? answer(C.settings.data.image) : none();
     // The sky, the look and the language, known before the first paint, so nothing flashes white at night.
@@ -602,7 +602,7 @@ async function clearData(what) {
     C.saved.data.yesterday = C.saved.data.yesterday.filter((y) => (y.at || 0) < since);
     C.saved.save();
   }
-  if (w.cookies) await C.ses.clearStorageData().catch(() => {});
+  if (w.cookies) { await C.ses.clearStorageData().catch(() => {}); await C.film.wipe(); }
   if (w.cache) { await C.ses.clearCache().catch(() => {}); await C.ses.clearCodeCaches({}).catch(() => {}); }
   if (w.perms) { Object.assign(C.settings.data, { perms: {}, allowHosts: [], popHosts: [] }); S.idCards = {}; S.certOk.clear(); }
   if (w.downloads) dlAct({ action: 'clear' });

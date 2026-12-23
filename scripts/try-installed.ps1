@@ -29,8 +29,8 @@ $server = Start-Process node -ArgumentList 'scripts/serve-update.js', '8765' -Pa
 Set-Content "$dir\resources\app-update.yml" "provider: generic`nurl: http://127.0.0.1:8765`nupdaterCacheDirName: solby-updater"
 Set-Content "$dir\resources\old.txt" 'the old version was here'
 
-# ---- start
-$app = Start-Process $exe -PassThru
+# ---- start, with a film open: its window must neither break the update nor stay behind
+$app = Start-Process $exe -ArgumentList 'https://open.spotify.com/' -PassThru
 Need (Until 40 { $app.Refresh(); $app.HasExited -or $app.MainWindowHandle -ne 0 }) 'started'
 Need (-not $app.HasExited) 'and stays open'
 Start-Sleep 12
@@ -42,6 +42,7 @@ New-Item -ItemType Directory -Force shots | Out-Null
 $bmp.Save((Join-Path (Resolve-Path shots) 'installed.png'))
 $app.Refresh()
 Need (-not $app.HasExited) "shows its window: '$($app.MainWindowTitle)'"
+Need (Until 30 { Get-Process solby-cinema -ErrorAction SilentlyContinue }) 'Spotify opened with the engine of Edge'
 Write-Host ("Processes: {0}, memory: {1:N0} MB" -f (Running), ((Get-Process Solby | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB))
 
 try {
@@ -57,6 +58,7 @@ try {
   $clock = [Diagnostics.Stopwatch]::StartNew()
   $app.CloseMainWindow() | Out-Null
   Need ($app.WaitForExit(20000)) 'closed'
+  Need (Until 10 { -not (Get-Process solby-cinema -ErrorAction SilentlyContinue) }) 'and the film window with it'
   foreach ($f in 'settings.json', 'session.json') { Need (Test-Path (Join-Path $data $f)) "$f is saved" }
   Need (Until 120 { -not (Test-Path "$dir\resources\old.txt") -and (Test-Path $exe) -and -not (Get-ItemProperty $runOnce -ErrorAction SilentlyContinue).SolbyUpdate }) 'the new version installed itself'
   Write-Host ("It took {0:N0} s after closing" -f $clock.Elapsed.TotalSeconds)
@@ -65,6 +67,7 @@ try {
   Write-Host "Solby.exe was missing for about $(Receive-Job $watch -Wait) ms"
   Need ((Running) -eq 0) 'nothing started by itself'
   Need (-not (Test-Path "$dir.next")) 'no leftovers'
+  Need (Test-Path "$dir\resources\cinema\solby-cinema.exe") 'the film window is there'
   Need (Test-Path $browser) 'still registered as a browser'
   Need ((Get-Item $link).CreationTimeUtc.Ticks -eq $linkMade) 'the shortcut is the same, a pinned icon stays'
   Need (Test-Path (Join-Path $data 'settings.json')) 'the settings stayed'

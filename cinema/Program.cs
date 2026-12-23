@@ -2,8 +2,10 @@
 // in a window without a frame that lies exactly over the page area of a Solby tab. It has no life of its own: Solby starts
 // it, tells it what to do in lines of JSON on stdin, hears from it on stdout, and it ends when Solby does.
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -35,30 +37,46 @@ namespace Solby.Cinema {
     }
 
     public static Dictionary<string, object> Read(string line) => Json.Deserialize<Dictionary<string, object>>(line);
+    public static string[] Strings(object v) => v is IEnumerable list && !(v is string) ? list.OfType<string>().ToArray() : new string[0];
+  }
+
+  // What Solby decided for all pages: which keys are its own, and which sites a page may walk to and stay here.
+  static class Rules {
+    public static readonly bool Debug = Environment.GetEnvironmentVariable("SOLBY_CINEMA_DEBUG") == "1";
+    public static HashSet<string> Keys = new HashSet<string>();
+    public static string[] Stay = new string[0];
+
+    public static bool Home(string url) {
+      if (!Uri.TryCreate(url, UriKind.Absolute, out var u)) return false;
+      if (u.Scheme != "https" && u.Scheme != "http") return false;
+      var h = u.Host.ToLowerInvariant();
+      return Stay.Any(s => h == s || h.EndsWith("." + s));
+    }
   }
 
   sealed class Hub : ApplicationContext {
     readonly Control ui = new Control();
     readonly Dictionary<string, Pane> panes = new Dictionary<string, Pane>();
     Task<CoreWebView2Environment> env;
-    public static bool Debug = Environment.GetEnvironmentVariable("SOLBY_CINEMA_DEBUG") == "1";
 
     public Hub() {
       ui.CreateControl();
-      var t = new Thread(Listen) { IsBackground = true };
-      t.Start(ui.Handle);
+      var handle = ui.Handle; // made here, so that lines from the other thread have somewhere to land
+      new Thread(Listen) { IsBackground = true }.Start();
       string version = null;
       try { version = CoreWebView2Environment.GetAvailableBrowserVersionString(); } catch (Exception) { }
       Pipe.Say("hello", null, "engine", version);
     }
 
-    void Listen(object _) {
+    void Listen() {
       using (var r = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false))) {
         string line;
         while ((line = r.ReadLine()) != null) { var s = line; ui.BeginInvoke((Action)(() => Obey(s))); }
       }
-      ui.BeginInvoke((Action)ExitThread); // Solby is gone
+      ui.BeginInvoke((Action)End); // Solby is gone
     }
+
+    void End() { foreach (var p in panes.Values.ToArray()) p.Quit(); ExitThread(); }
 
     async void Obey(string line) {
       object id = null;
@@ -67,9 +85,17 @@ namespace Solby.Cinema {
         var c = m["c"] as string;
         m.TryGetValue("id", out id);
         var key = Convert.ToString(id);
-        if (c == "start") { env = Create((string)m["data"], m.ContainsKey("lang") ? (string)m["lang"] : null); await env; Pipe.Say("ready", null); return; }
+        if (c == "start") {
+          Rules.Keys = new HashSet<string>(Pipe.Strings(m["keys"]));
+          Rules.Stay = Pipe.Strings(m["stay"]);
+          env = CoreWebView2Environment.CreateAsync(null, (string)m["data"], new CoreWebView2EnvironmentOptions { Language = (string)m["lang"], IsCustomCrashReportingEnabled = true, AreBrowserExtensionsEnabled = false });
+          await env;
+          Pipe.Say("ready", null);
+          return;
+        }
+        if (c == "stay") { Rules.Stay = Pipe.Strings(m["stay"]); return; }
         if (c == "open") {
-          var p = new Pane(id, new IntPtr(Convert.ToInt64(m["owner"])), m.ContainsKey("private") && (bool)m["private"]);
+          var p = new Pane(id, new IntPtr(Convert.ToInt64(m["owner"])), (bool)m["private"]);
           panes[key] = p;
           p.FormClosed += (s, e) => { panes.Remove(key); Pipe.Say("closed", id); };
           p.Rect(m);
@@ -78,11 +104,6 @@ namespace Solby.Cinema {
         }
         if (panes.TryGetValue(key, out var pane)) await pane.Obey(c, m);
       } catch (Exception e) { Pipe.Say("failed", id, "text", e.GetType().Name + ": " + e.Message); }
-    }
-
-    static Task<CoreWebView2Environment> Create(string data, string lang) {
-      var o = new CoreWebView2EnvironmentOptions { Language = lang, IsCustomCrashReportingEnabled = true, AreBrowserExtensionsEnabled = false };
-      return CoreWebView2Environment.CreateAsync(null, data, o);
     }
   }
 }

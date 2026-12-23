@@ -22,6 +22,9 @@ if (get('version') !== version) fail('latest.yml is for ' + get('version') + ', 
 if ((yml.match(/^\s*- url:/gm) || []).length !== 1 || get('url') !== full || /^packages:/m.test(yml)) fail('latest.yml must list only ' + full);
 if (get('sha512') !== sha(path.join(dist, full))) fail('sha512 in latest.yml does not match ' + full);
 
+// Without these four Netflix and the like would silently open as ordinary pages that can't play.
+for (const f of ['solby-cinema.exe', 'solby-cinema.exe.config', 'Microsoft.Web.WebView2.Core.dll', 'WebView2Loader.dll']) if (!fs.existsSync(path.join(dist, 'win-unpacked', 'resources', 'cinema', f))) fail('the film window is not packed: ' + f);
+
 const mb = (f) => fs.statSync(f).size / 1e6;
 if (mb(path.join(dist, full)) > 130) fail(full + ' grew over 130 MB');
 if (web && mb(path.join(dist, 'nsis-web', 'Solby-Setup.exe')) > 1.5) fail('the small installer is not small');
