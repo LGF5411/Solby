@@ -48,6 +48,9 @@ function files(ok, { fresh, open, now, beside }) {
   v.put({ origin: 'https://b.com', user: 'bob', pass: 'two' });
   ok(open(f + '.bak').list().length === open(f).list().length && beside(f) === 'passwords.dat passwords.dat.bak', 'the copy holds the same, nothing else is left behind');
 
+  const pic = 'data:image/png;base64,' + 'iVBORw0KGgo'.repeat(4);
+  ok(v.setIcons({ 'https://a.com': pic, 'https://nobody.com': pic, 'https://b.com': 'https://b.com/x.ico' }) && open(f).icon('https://www.a.com') === pic && !open(f).icon('https://nobody.com') && !open(f).icon('https://b.com'), 'pictures of sites are kept in the same file, only for sites with a password, never as addresses');
+
   // Damaged: cut in the middle, empty, valid JSON of a strange shape.
   for (const bad of [fs.readFileSync(f, 'utf8').slice(0, 60), '', '{}', '[]', 'null', '{"solby":"passwords","v":1}', '{"solby":"passwords","v":2,"data":"x"}', '{"solby":"passwords","v":1,"data":{"a":1}}']) {
     const g = fresh();

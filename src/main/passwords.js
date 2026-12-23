@@ -3,7 +3,7 @@
 // vault.js keeps the file, preload/forms.js looks at the fields, the cards are drawn by the overlay.
 // A page never gets a password by itself: one goes out only to the exact frame the person chose it for, and only if
 // that frame's address (as the browser sees it, not as the page says) is allowed to have it.
-const { ipcMain, BrowserWindow, Menu, clipboard, dialog, app, safeStorage, powerMonitor } = require('electron');
+const { ipcMain, BrowserWindow, Menu, clipboard, dialog, app, net, session, safeStorage, powerMonitor } = require('electron');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
@@ -384,21 +384,45 @@ async function wipeClip() {
 // The page must not ask the sites for their icons: whoever runs the network would see all of the person's accounts in one burst.
 // So a small picture is kept in the sealed file, taken while the person is on the site anyway.
 const DRAW = (src) => `new Promise((done)=>{const i=new Image();i.onload=()=>{const c=document.createElement('canvas');c.width=c.height=32;c.getContext('2d').drawImage(i,0,0,32,32);done(c.toDataURL())};i.onerror=()=>done('');i.src=${JSON.stringify(src)}})`;
+const small = async (type, bytes) => {
+  if (bytes.length > 300000 || !C.overlay) return '';
+  const kind = (/^image\/[\w.+-]+/.exec(type || '') || ['image/x-icon'])[0];
+  const png = await C.overlay.webContents.executeJavaScript(DRAW('data:' + kind + ';base64,' + bytes.toString('base64'))).catch(() => '');
+  return png.length < 12000 ? png : '';
+};
 async function face(t, origin) {
   const f = t.favicon;
   if (!f || t.private || V.icon(origin) || C.siteOf(t.url) !== C.siteOf(origin)) return;
   try {
-    let src = f;
-    if (/^https?:/i.test(f)) {
-      const r = await C.ses.fetch(f, { signal: AbortSignal.timeout(8000) });
-      const b = Buffer.from(await r.arrayBuffer());
-      if (!r.ok || b.length > 300000) return;
-      src = 'data:' + (/^image\/[\w.+-]+/.exec(r.headers.get('content-type') || '') || ['image/x-icon'])[0] + ';base64,' + b.toString('base64');
-    }
-    if (!/^data:image\//i.test(src) || !C.overlay) return;
-    const png = await C.overlay.webContents.executeJavaScript(DRAW(src));
-    if (/^data:image\/png;base64,/.test(png) && png.length < 12000) { V.setIcon(origin, png); C.refreshPages(); }
+    const r = /^(https?|data):/i.test(f) && await C.ses.fetch(f, { signal: AbortSignal.timeout(8000) });
+    const png = r && r.ok && await small(r.headers.get('content-type'), Buffer.from(await r.arrayBuffer()));
+    if (png && V.setIcons({ [origin]: png })) C.refreshPages();
   } catch (e) { /* a letter will do */ }
+}
+// Passwords brought from another browser: what the browser still remembers of their sites' icons, without asking the network.
+const cached = (url, ses) => new Promise((done) => {
+  try {
+    const q = net.request({ url, session: ses, cache: 'only-if-cached', credentials: 'omit' });
+    q.on('response', (r) => { const b = []; r.on('data', (d) => b.push(d)); r.on('end', () => done(r.statusCode === 200 ? { type: String(r.headers['content-type'] || ''), bytes: Buffer.concat(b) } : null)); r.on('error', () => done(null)); });
+    q.on('error', () => done(null));
+    q.end();
+  } catch (e) { done(null); }
+});
+let looked = 0; // how many entries the last search was made for
+async function faces() {
+  const bare = V.list().filter((x) => !V.icon(x.origin));
+  if (!bare.length || looked === V.list().length) return;
+  looked = V.list().length;
+  const by = new Map();
+  for (const x of C.hist.by.values()) if (/^https?:/i.test(x.f || '')) by.set(C.hostOf(x.u).replace(/^www\./, ''), x.f);
+  const got = {};
+  for (const x of bare.slice(0, 200)) {
+    const url = by.get(C.hostOf(x.origin).replace(/^www\./, ''));
+    const r = url && (await cached(url, session.defaultSession) || await cached(url, C.ses)); // the tab strip loads icons in the first one
+    const png = r && await small(r.type, r.bytes);
+    if (png) got[x.origin] = png;
+  }
+  if (Object.keys(got).length && V.setIcons(got)) C.refreshPages();
 }
 
 // Passwords that did not open here were put aside with a date: the newest such file, or ''.
@@ -408,6 +432,7 @@ async function pwList() {
   const h = V.health();
   const weak = new Set(h.weak);
   const mates = new Map();
+  setTimeout(faces, 300);
   h.reused.forEach((g) => g.forEach((id) => mates.set(id, g.length - 1)));
   return {
     state: V.state, aside: V.state === 'ready' && !!aside() && aside() !== C.settings.data.pwAside, save: on('savePass'), fill: on('fillPass'), hello: (await hello.available()) === 'yes', checked: C.settings.data.pwChecked || 0, never: V.nevers(),

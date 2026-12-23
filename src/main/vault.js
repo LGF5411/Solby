@@ -353,10 +353,9 @@ class Vault {
 
   icon(origin) { const h = hostOf(origin); return this.faces.get(h) || this.faces.get(h.startsWith('www.') ? h.slice(4) : 'www.' + h) || null; }
   // Never throws either: a missing picture is not worth a message.
-  setIcon(origin, pic) {
-    const h = hostOf(origin);
-    if (!h || !PICTURE.test(pic)) return false;
-    try { return this.change(() => { this.faces.set(h, pic); return true; }); } catch (e) { return false; }
+  setIcons(map) {
+    const good = Object.entries(map).map(([o, pic]) => [hostOf(o), pic]).filter(([h, pic]) => h && PICTURE.test(pic));
+    try { return this.change(() => { good.forEach(([h, pic]) => this.faces.set(h, pic)); return good.length > 0; }); } catch (e) { return false; }
   }
 
   never(origin) { const p = spot(originOf(origin)); return !!p && this.nope.has(door(p)); }

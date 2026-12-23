@@ -376,4 +376,19 @@ module.exports = async ({ C, S, base, step, ok, until, shell, over, page, wait }
     ok(await until(async () => { const v = await page('document.getElementById("p").value', t); return v.length === 16 && V().list().some((x) => V().secret(x.id) === v); }), 'when a page cuts the password, Solby keeps what the page has');
     C.closeTab(t.id, true);
   }, 0);
+
+  await step('p24-pictures', async () => {
+    // The site shows its icon in the tab; after a sign-in with a known password the small picture is in the vault.
+    const t = await open('/iconed', 'Iconed');
+    const id = V().find(base + '/')[0].id;
+    await until(() => t.favicon);
+    await until(() => shell('!document.getElementById("key").hidden'));
+    await shell('document.getElementById("key").click()');
+    await until(() => S.pop && S.pop.kind === 'keys');
+    await press('pick:');
+    ok(await until(() => /^data:image\/png/.test(V().icon(base) || '')), 'the picture of a site is kept with its password', [t.favicon, id]);
+    C.closeTab(t.id, true);
+    C.openPage('passwords');
+    ok(await until(() => page('[...document.querySelectorAll(".acc img")].some((x) => x.src.startsWith("data:")) && ![...document.images].some((x) => /^http/.test(x.src))')), 'and the page of passwords shows it without asking the network');
+  });
 };
