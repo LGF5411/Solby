@@ -1,4 +1,4 @@
-# Tries the published release the way a new person would. Runs after every release (build.yml) and when this check changes.
+# Tries the published release the way a new person would, and the way of a person who has the version before. Runs after every release (build.yml) and when this check changes.
 name: Published Solby
 
 on:
@@ -8,7 +8,7 @@ on:
         type: string
   workflow_dispatch:
   push:
-    paths: ['scripts/try-published.ps1', '.github/workflows/published.yml']
+    paths: ['scripts/try-published.ps1', 'scripts/try-update.ps1', '.github/workflows/published.yml']
 
 permissions:
   contents: read
@@ -31,6 +31,28 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: Published
+          path: shots/*.png
+          if-no-files-found: ignore
+          retention-days: 7
+
+  update:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Install the version before and wait for this one
+        shell: pwsh
+        env:
+          EXPECT: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: ./scripts/try-update.ps1
+      - name: Pictures
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: Updated
           path: shots/*.png
           if-no-files-found: ignore
           retention-days: 7
