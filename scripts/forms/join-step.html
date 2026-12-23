@@ -1,0 +1,4 @@
+<!doctype html><meta charset="utf-8"><title>Join step</title>
+<!-- Microsoft-like sign-up: first the address alone, then a new password in the same place. -->
+<div id="view"><h1>Create your account</h1><input id="u" type="email" name="email" aria-label="Email"><button id="go">Next</button></div>
+<script>document.getElementById('go').onclick = () => { if (!document.getElementById('u')) return; const m = document.getElementById('u').value; setTimeout(() => { document.getElementById('view').innerHTML = '<div>' + m + '</div><h1>Create your password</h1><input id="p" type="password" aria-label="Password" autocomplete="new-password"><button id="go">Next</button>'; }, 120); };</script>

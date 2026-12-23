@@ -6,6 +6,7 @@
   <h5 class="eyebrow"><label for="uid_34">Password<span>*</span></label></h5><input id="uid_34" class="inputDefault__0f084" name="password" type="password" aria-label="Password" autocomplete="off" maxlength="999">
   <button type="button" class="link__921c5" id="forgot"><div class="contents__201d5">Forgot your password?</div></button>
   <button type="submit" class="marginBottom8" id="go"><div class="contents__201d5">Log In</div></button>
-  <div><span>Need an account?</span><button type="button" id="join"><div>Register</div></button></div>
+  <div><span>Need an account?</span><button id="join"><div>Register</div></button></div>
+  <button id="hub"><div>Continue with GitHub</div></button><button id="cant"><div>Can’t log in?</div></button>
 </form></div>
-<script>document.forms[0].addEventListener('submit', (e) => { e.preventDefault(); setTimeout(() => { history.pushState(1, '', '/channels/@me'); document.body.innerHTML = '<h1>Friends</h1>'; }, 120); });</script>
+<script>document.forms[0].addEventListener('submit', (e) => { e.preventDefault(); if (e.submitter && e.submitter.id !== 'go') return; setTimeout(() => { history.pushState(1, '', '/channels/@me'); document.body.innerHTML = '<h1>Friends</h1>'; }, 120); });</script>

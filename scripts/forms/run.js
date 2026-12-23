@@ -36,13 +36,13 @@ async function lane({ base, other, ses, sandbox = true }) {
   const win = new BrowserWindow({ width: 1000, height: 700, webPreferences: { session: ses, sandbox, contextIsolation: true, nodeIntegrationInSubFrames: true, backgroundThrottling: false } });
   const wc = win.webContents;
   const heard = [];
-  const hear = CHANNELS.map((name) => { const fn = (e, data) => { if (e.sender === wc) heard.push({ name, data, frame: e.senderFrame, at: Date.now() }); }; ipcMain.on(name, fn); return [name, fn]; });
+  const hear = CHANNELS.map((name) => { const fn = (e, data) => { if (e.sender === wc) heard.push({ name, data, frame: e.senderFrame, origin: e.senderFrame && e.senderFrame.origin }); }; ipcMain.on(name, fn); return [name, fn]; });
   await wc.loadURL('about:blank');
   wc.debugger.attach('1.3');
   // Several windows work side by side; each believes that it has the keyboard.
   await wc.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
 
-  const L = { wc, win, heard, base, other };
+  const L = { wc, win, heard, base, other, forget: () => { heard.length = 0; } };
   const frameOf = (sel) => (sel.includes(' | ') ? wc.mainFrame.frames[0] : wc.mainFrame);
   const inFrame = (sel) => sel.split(' | ').pop();
   L.js = (code) => wc.mainFrame.executeJavaScript(code, false);
@@ -73,16 +73,15 @@ async function lane({ base, other, ses, sandbox = true }) {
   };
   L.open = async (page, o = {}) => {
     L.cross = !!o.cross;
+    wc.once('did-navigate', L.forget); // from here on the new page speaks
     await wc.loadURL((o.base || base) + '/' + page).catch(() => {});
-    heard.length = 0;
-    await until(() => heard.some((m) => m.name === 'pw:state'), o.quiet ? 700 : 1500);
+    await until(() => heard.some((m) => m.name === 'pw:state'), o.quiet ? 600 : 1500);
     // A click that comes before the page has drawn itself is lost.
     await L.js('new Promise((r)=>requestAnimationFrame(()=>requestAnimationFrame(r)))');
   };
   L.all = (name) => heard.filter((m) => m.name === name).map((m) => m.data);
   L.last = (name) => L.all(name).pop();
   L.wait = (name, fn = () => true, ms) => until(() => { const m = heard.filter((x) => x.name === name).pop(); return m && fn(m.data) && m.data; }, ms);
-  L.forget = () => { heard.length = 0; };
   L.order = async (channel, m, frame) => { heard.splice(0, heard.length, ...heard.filter((x) => x.name !== 'pw:filled')); (frame || L.frame || wc.mainFrame).send(channel, Object.assign({ origin: new URL((frame || L.frame || wc.mainFrame).url).origin }, m)); return L.wait('pw:filled'); };
   L.write = async (sel, text) => { await L.click(sel); await L.type(text); };
   L.end = () => { hear.forEach(([name, fn]) => ipcMain.removeListener(name, fn)); if (!win.isDestroyed()) win.destroy(); };
@@ -157,6 +156,8 @@ const CASES = {
     gone: true, filled: async (L, ok) => {
       const s = await L.js('({state, changes, off: document.getElementById("go").disabled, tracked: document.getElementById("p")._valueTracker.getValue()})');
       ok(s.state.login === WHO && s.state.secret === PASS && !s.off && s.tracked === PASS, 'React\'s own state has both values and wakes the button', s);
+      const naive = await L.js('(()=>{const p=document.getElementById("p");p.value="naive";p.dispatchEvent(new Event("input",{bubbles:true}));return p.value})()');
+      ok(naive === PASS, 'while a value set the simple way is thrown out, as in the real React', naive);
     }
   }),
   google: async (L, ok) => {
@@ -205,14 +206,25 @@ const CASES = {
     await L.click('#go');
     ok(same(await L.wait('pw:submit'), { user: '', pass: PASS, old: '', fresh: false }), 'which comes without a name: the main process remembers it', L.last('pw:submit'));
   },
+  'sign up in two steps': async (L, ok) => {
+    await L.open('join-step.html', { quiet: true });
+    await L.write('#u', WHO);
+    await wait(150);
+    ok(!L.heard.length, 'nothing to offer on the first step', L.heard.map((m) => [m.name, m.data]));
+    await L.click('#go');
+    ok(same(await L.wait('pw:name'), { user: WHO }), 'but the name is told');
+    ok(same(await L.wait('pw:state', (s) => s.pass), JOIN), 'then a new password is asked', L.last('pw:state'));
+    await L.write('#p', PASS); await L.click('#go');
+    ok(same(await L.wait('pw:submit'), { user: WHO, pass: PASS, old: '', fresh: true }), 'and told with the name of step one', L.last('pw:submit'));
+  },
   steam: plain('steam', { user: 'anna_the_cat', gone: true }),
   discord: async (L, ok) => {
     await plain('discord', { u: '#uid_32', p: '#uid_34', gone: true })(L, ok);
     await L.open('discord.html');
     await L.write('#uid_32', WHO); await L.write('#uid_34', PASS);
-    await L.click('#join');
+    for (const x of ['#join', '#hub', '#cant', '#forgot']) await L.click(x);
     await wait(300);
-    ok(!L.all('pw:submit').length, '"Register" beside a filled sign-in is not a sign-in', L.all('pw:submit'));
+    ok(!L.all('pw:submit').length, '"Register", "Continue with GitHub", "Can’t log in?" beside a filled sign-in are not a sign-in', L.all('pw:submit'));
   },
   dialog: async (L, ok) => {
     const opened = async (X) => { await X.click('#open'); await X.wait('pw:state', (s) => s.pass); await wait(300); };
@@ -238,6 +250,12 @@ const CASES = {
     ok(await L.wait('pw:state', (s) => !s.pass), 'a click beside it closes it');
     await wait(200);
     ok(!L.all('pw:submit').length, 'which is not a sign-in', L.all('pw:submit'));
+    await L.js('document.getElementById("box").classList.add("open")');
+    ok(await L.wait('pw:state', (s) => s.pass), 'opened by the page itself, without a click, it is seen too');
+    await L.open('popover.html?soft', { quiet: true });
+    ok(!L.heard.length, 'invisible: silence', L.heard);
+    await L.click('#open');
+    ok(await L.wait('pw:state', (s) => s.pass), 'made visible by a click it is seen');
   },
   'frame of the same site': plain('frame', { u: '#in | #email', p: '#in | #password', go: '#in | #go' }),
   'frame of another site': async (L, ok) => {
@@ -352,6 +370,7 @@ const CASES = {
     await L.click('#in | #k1');
     ok(!L.all('pw:submit').length, 'the nameless button alone says nothing', L.all('pw:submit'));
     ok(same(await L.wait('pw:submit'), { user: 'anna', pass: PASS, old: '', fresh: false }), 'the last message of a leaving frame arrives', L.heard);
+    ok(L.heard.find((m) => m.name === 'pw:submit')?.origin === L.base, 'and still says whose it is', L.heard.map((m) => [m.name, m.origin]));
   },
   'a div for a button': plain('div-button', { user: 'anna' }),
   'a nameless link sends by script': async (L, ok) => {
@@ -448,19 +467,20 @@ const CASES = {
   traps: async (L, ok) => {
     await plain('traps', { page: 'traps.html' })(L, ok);
     await L.open('traps.html');
-    await L.click('#u'); await L.wait('pw:focus');
-    await L.order('pw:fill', { user: WHO, pass: PASS });
+    ok(same(await L.order('pw:fill', { user: WHO, pass: PASS }), { user: true, pass: true }) && await L.val('#p') === PASS, 'an order with no caret anywhere finds the form that can be seen');
     const v = await L.js('["far","clear","dot","cut","ghost"].map((x) => document.getElementById(x).value)');
     ok(v.every((x) => x === ''), 'no trap gets anything', v);
   },
   lure: async (L, ok) => {
-    await L.open('lure.html');
-    await L.click('#u'); await L.wait('pw:focus');
-    const done = await L.order('pw:fill', { user: WHO, pass: PASS });
-    ok(done && done.user && !done.pass && await L.val('#p') === '' && await L.val('#p2') === '', 'the person sees one field, so one field fills', [done, await L.val('#p'), await L.val('#p2')]);
+    for (const [page, what] of [['lure.html', 'cut away'], ['lure.html?far', 'three screens below']]) {
+      await L.open(page);
+      await L.click('#u'); await L.wait('pw:focus');
+      const done = await L.order('pw:fill', { user: WHO, pass: PASS });
+      ok(done && done.user && !done.pass && await L.val('#p') === '', 'the person sees one field, so one field fills; the other is ' + what, [done, await L.val('#p')]);
+    }
   },
   'autocomplete off': plain('off', { user: 'anna' }),
-  captcha: plain('captcha', { linger: 1700 }),
+  captcha: plain('captcha', { linger: 2500 }),
   scramble: plain('scramble', { user: 'anna' }),
   rewrite: plain('rewrite', { user: 'anna', quiet: true, before: (L) => L.wait('pw:state', (s) => s.pass) }),
   clobber: plain('clobber', { user: 'anna' }),
@@ -530,6 +550,21 @@ const CASES = {
     ok(same(await L.js('[document.activeElement.id, document.activeElement.selectionStart]'), ['password', PASS.length]), 'in the password field the caret stands at the end');
     ok(!L.all('pw:submit').length && /classic/.test(L.wc.getURL()), 'and nothing is sent by itself');
   },
+  'asked from the menu of a field': async (L, ok) => {
+    await L.open('pin.html', { quiet: true });
+    await L.click('#p');
+    ok(same(await L.order('pw:fill', { user: WHO, pass: PASS }), { user: false, pass: true }) && await L.val('#p') === PASS, 'a field that was not taken for a password gets one if the person says so');
+    await L.open('classic.html');
+    await L.click('#password'); await L.wait('pw:focus');
+    ok((await L.order('pw:new', { pass: 'Brand-New-9' })).pass && await L.val('#password') === 'Brand-New-9' && await L.val('#email') === '', 'a new password goes into the field where it was asked for');
+    await L.open('news.html', { quiet: true });
+    await L.click('#q');
+    ok(same(await L.order('pw:fill', { user: WHO, pass: PASS }), { user: true, pass: false }) && await L.val('#q') === WHO, 'a plain field gets the name, never the password', await L.val('#q'));
+    await L.open('neighbours.html');
+    await L.click('#q');
+    await L.order('pw:fill', { user: 'anna', pass: PASS });
+    ok(await L.val('#q') === '' && await L.val('#u') === 'anna' && await L.val('#p') === PASS, 'with the caret in the search field the sign-in form is still the one to fill');
+  },
   hostile: async (L, ok) => {
     await L.open('hostile.html');
     L.forget();
@@ -551,7 +586,7 @@ const CASES = {
     ok(await L.js('location.protocol + isSecureContext') === 'http:false', 'an address without protection', await L.js('location.href + isSecureContext'));
     await L.click('#email');
     ok(await L.wait('pw:focus'), 'its fields are told');
-    ok(same(await L.order('pw:fill', { user: WHO, pass: PASS }), { user: false, pass: false }), 'but nothing is filled there');
+    ok(same(await L.order('pw:fill', { user: WHO, pass: PASS }), { user: true, pass: true }), 'what was saved for it is filled there (which one that is, the vault decides)');
   }
 };
 

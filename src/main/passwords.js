@@ -16,9 +16,11 @@ const FORGET = 5 * 60000; // a password that was typed but neither saved nor ref
 const FOLD = 45000; // the "Save?" card steps aside into the key in the address bar
 const TRUST = 5 * 60000; // Windows recognised the person: no second question for a while
 const CLIP = 60000;
+const CALM = 400; // a press this soon after the list appeared was meant for something else
 
 let V = null;
 let at = null; // the field in use: { t, f, origin, wc, pop, key, kind, rect, text, filled, by, off, max }
+let shown = 0; // since when the list is where it is
 let mute = { key: '', until: 0 }; // no card under this field for a while: just filled or closed with Esc
 let seq = 0;
 
@@ -47,6 +49,8 @@ function wire(wc, t) {
   const clear = () => { for (const k of bag(t).forms.keys()) if (k.startsWith(id)) bag(t).forms.delete(k); if (at && at.wc === wc) drop(); later(t); };
   wc.on('did-navigate', clear);
   wc.on('did-stop-loading', () => later(t));
+  // A frame does not notice when the page around it scrolls.
+  wc.on('before-mouse-event', (_e, m) => { if (m.type === 'mouseWheel' && at && at.wc === wc && at.f.parent) drop(); });
   wc.once('destroyed', clear); // a sign-in window that did its job
 }
 
@@ -62,6 +66,7 @@ function spot(a) {
 
 function choices(a) {
   if (!on('fillPass')) return [];
+  if (a.kind === 'user' && a.joins) return []; // a new account wants a new name
   const typed = a.kind === 'user' ? a.text.trim().toLowerCase() : '';
   const list = V.find(a.origin + '/').filter((x) => !typed || x.user.toLowerCase().includes(typed));
   // The name is already there in full: nothing to suggest, unless the person clicks into the field to choose another.
@@ -91,6 +96,8 @@ function offer() {
   if (at && at.pop) { popMenu(at); return; }
   const next = card(at);
   if (JSON.stringify(next) === JSON.stringify(S.pwCard || null)) return;
+  // A page could slide its field so that the list lands under a hurried mouse.
+  if (next && !(S.pwCard && next.at && S.pwCard.at && Math.abs(next.at.x - S.pwCard.at.x) + Math.abs(next.at.y - S.pwCard.at.y) < 8)) shown = C.now();
   S.pwCard = next;
   C.broadcast();
 }
@@ -167,7 +174,7 @@ function sent(w, m) {
       return;
     }
   } catch (e) { failed(); return; }
-  if (is.kind === 'same') { V.touch(is.id); b.left = null; C.broadcast(); return; }
+  if (is.kind === 'same') { try { V.put({ origin: w.origin, user, pass }); } catch (e) { /* only the date of use, or a name that was missing */ } b.left = null; C.broadcast(); return; }
   if (!on('savePass') || V.never(w.origin)) return;
   const names = V.find(w.origin + '/').filter((x) => x.exact).map((x) => x.user);
   b.left = { id: ++seq, origin: w.origin, user: user || (is.id ? V.get(is.id).user : '') || (names.length === 1 ? names[0] : ''), pass, old, at: C.now(), state: 'wait' };
@@ -260,6 +267,7 @@ function fromCard(d) {
   else if (d.act === 'all') { S.pwCard = null; C.openPage('passwords'); }
   else if (d.act === 'pick') {
     const inPop = S.pop && S.pop.kind === 'keys';
+    if (!inPop && C.now() - shown < CALM) return;
     const w = inPop ? formOf(t) : at;
     if (inPop) S.pop = null;
     if (w) fill(w, Number(d.id)); else C.broadcast();
@@ -466,10 +474,10 @@ function setupPasswords() {
     const r = m.rect || {};
     if (!/^(user|pass|new)$/.test(m.kind)) return;
     at = Object.assign(w, {
-      kind: m.kind, rect: { x: num(r.x), y: num(r.y), w: num(r.w), h: num(r.h) }, text: str(m.text, 200), filled: !!m.filled, by: str(m.by, 8), max: Math.max(0, num(m.max)),
+      kind: m.kind, rect: { x: num(r.x), y: num(r.y), w: num(r.w), h: num(r.h) }, text: str(m.text, 200), filled: !!m.filled, by: str(m.by, 8), joins: !!m.joins, max: Math.max(0, num(m.max)),
       off: m.off && Number.isFinite(m.off.x) && Number.isFinite(m.off.y) ? { x: m.off.x, y: m.off.y } : null
     });
-    if (m.by === 'click' && mute.until === Infinity) mute = { key: '', until: 0 }; // closed with Esc, but wanted again
+    if (m.by !== 'page' && !m.again && mute.until === Infinity) mute = { key: '', until: 0 }; // closed with Esc, but now it is another field or another press
     offer();
   });
   hear('pw:blur', (w, m) => {

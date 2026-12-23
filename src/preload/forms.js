@@ -5,7 +5,8 @@
 // - Nothing is ever filled by itself, and an order is obeyed only on the address it was given for.
 // - A page can't hear any of this and learns nothing from it: messages go only to the main process, and what is in them the
 //   page has already (its own fields). Events made by scripts don't count. A text becomes "a password" only when a person
-//   typed it into a field that was a password field at that moment, so a page can't pass off a chat line or its own value as one.
+//   typed it into a field that was a password field when they came to it, so a page can't pass off its own value or a chat
+//   line that was typed before. The worst it can do is to make Solby ask "Save this password?" for nothing.
 // Fields inside closed shadow roots can't be reached.
 const { ipcRenderer, webFrame } = require('electron');
 
@@ -24,8 +25,8 @@ if (/^https?:$/.test(location.protocol)) {
   const LOGIN = /log.?(in|on)\b|sign.?(in|on)\b|войти|вход|увійти|вхід|logi sisse|sisene|anmelden|einloggen|connexion|connecter|iniciar|entrar|zaloguj|accedi/;
   const JOIN = /sign.?up|regist|creat|\bjoin|зарегистр|регистр|зареєстр|реєстр|создать|створ|loo konto|liitu/;
   const SAVE = /save|change|update|reset|\bset\b|apply|сохран|смен|измен|обнов|зберег|змін|онов|salvesta|muuda|uuenda|vaheta/;
-  const GO = /submit|continue|next|proceed|confirm|unlock|\bok\b|\bgo\b|done|далее|далі|продолж|продовж|отправ|надіс|подтверд|підтверд|готово|edasi|jätka|saada|kinnita|[→›»➜]/;
-  const NOT = /\b(show|hide|toggle|reveal|peek|eye|forgot|lost|recover|cancel|close|dismiss|back|clear|generate|help|guest|resend|search|google|facebook|apple|github|passkey|qr)\b|\bwith (?!e.?mail|pass|phone)|через |visib|captcha|smart.?id|mobiil.?id|показ|скры|прихов|забы|забу|восстан|віднов|отмен|скасув|закры|закри|назад|очист|найти|поиск|пошук|näita|peida|unust|tühista|sulge|tagasi|\botsi|^[×✕✖x]$/;
+  const GO = /submit|continue|\benter\b|next|proceed|confirm|unlock|\bok\b|\bgo\b|done|далее|далі|продолж|продовж|отправ|надіс|подтверд|підтверд|готово|edasi|jätka|saada|kinnita|[→›»➜]/;
+  const NOT = /\b(show|hide|toggle|reveal|peek|eye|forgot|forgotten|lost|recover|trouble|unable|cancel|close|dismiss|back|clear|generate|help|guest|another|different|switch|language|resend|search|google|facebook|apple|passkey|qr)\b|\bcan.?t\b|\bwith (?!e.?mail|pass|phone)|через (?!e.?mail|почт|пошт|тел|парол)|git ?hub|visib|captcha|smart.?id|mobiil.?id|показ|скры|прихов|забы|забу|восстан|віднов|не мо(гу|жу)|проблем|отмен|скасув|закры|закри|назад|очист|найти|поиск|пошук|näita|peida|unust|tühista|sulge|tagasi|\botsi|^[×✕✖x]$/;
   // The same in names inside the code and in addresses, where words stick together and "create" may well mean a session.
   const LOGIN_ID = /log.?in|logon|(?<![a-z])sign.?(in|on)|session/;
   const JOIN_ID = /sign.?up|regist|enrol|(creat\w*|new).{0,3}(account|user|profile)|\bjoin\b/;
@@ -210,8 +211,9 @@ if (/^https?:$/.test(location.protocol)) {
     }
   };
 
-  // The sign-in, sign-up and change forms that can be seen now: { box, user, run, cur, fresh, again, step }.
-  // step: only a name is asked here, the password comes on the next step.
+  // The sign-in, sign-up and change forms that can be seen now: { box, user, run, cur, fresh, again, step, quiet }.
+  // step: only a name is asked here, the password comes on the next step. quiet: the first step of a sign-up, where there is
+  // nothing to offer, but the name is worth remembering for the password that follows.
   const groups = () => {
     const all = fields();
     inherit(all);
@@ -257,7 +259,8 @@ if (/^https?:$/.test(location.protocol)) {
       if (OTHER.test(s[0] + ' ' + s[2])) continue;
       const waits = pass.some((p) => holds(box, p) || p.form === box);
       const here = LOGIN.test(s[0]) || LOGIN.test(s[1]) || LOGIN_ID.test(s[2]) || PLACE.test(s[2]) || PLACE.test(low(location.hostname + location.pathname));
-      if ((n >= 100 || waits || (here && !out.length)) && shown(x)) out.push({ box, user: x, run: [], cur: null, fresh: null, again: null, step: true });
+      const quiet = n >= 50 && !out.length && joining(box, x) === true;
+      if ((quiet || n >= 100 || waits || (here && !out.length)) && shown(x)) out.push({ box, user: x, run: [], cur: null, fresh: null, again: null, step: true, quiet });
     }
     return out;
   };
@@ -269,7 +272,7 @@ if (/^https?:$/.test(location.protocol)) {
   let last = null;      // the login field that had it last: a fill order goes there
   let left = null;      // the field that lost it only because the whole page did
   let by = 'page';
-  let fresh = false;    // a new focus or a new click, not only a change of place or text
+  let anew = false;     // a new focus or a new click, not only a change of place or text
   let sent = '';        // what the main process knows; '' = no field
   let asked = false;
   let rest = 0;
@@ -281,7 +284,7 @@ if (/^https?:$/.test(location.protocol)) {
   const report = () => {
     asked = false;
     const el = field;
-    const g = el && el.isConnected && groupOf(el);
+    const g = el && el.isConnected && groups().find((x) => (x.user === el || x.run.includes(el)) && !x.quiet);
     follow(g ? el : null);
     if (!g) return hush();
     last = el;
@@ -292,11 +295,11 @@ if (/^https?:$/.test(location.protocol)) {
     const max = kind === 'new' ? Math.min(...[g.fresh, g.again].filter((x) => x && x.maxLength > 0).map((x) => x.maxLength)) : 0;
     const m = {
       kind, rect: { x: r.x, y: r.y, w: r.width, h: r.height }, text: kind === 'user' ? el.value.slice(0, 200) : '', filled: !!el.value, by,
-      off: inner ? spot : null, max: Number.isFinite(max) ? max : 0, joins: !!g.fresh, again: !fresh
+      off: inner ? spot : null, max: Number.isFinite(max) ? max : 0, joins: !!g.fresh, again: !anew
     };
     const sig = JSON.stringify([kind, m.rect, m.text, m.filled]);
-    if (!fresh && sig === sent) return;
-    fresh = false;
+    if (!anew && sig === sent) return;
+    anew = false;
     sent = sig;
     ipcRenderer.send('pw:focus', m);
   };
@@ -343,12 +346,12 @@ if (/^https?:$/.test(location.protocol)) {
     const el = path[0];
     if (el === field) return; // heard twice: in its shadow root and at the window
     adopt(path);
-    if (!el || !isField(el)) { field = null; return hush(); }
+    if (!el || !isField(el)) { field = null; follow(null); return hush(); }
     if (el.type === 'password') secret.add(el);
-    fresh = left !== el;
+    anew = left !== el;
     left = null;
     field = el;
-    by = fresh ? how(el) : 'page';
+    by = anew ? how(el) : 'page';
     came = performance.now();
     if (document.readyState !== 'loading' || by !== 'page') tell();
   };
@@ -389,17 +392,17 @@ if (/^https?:$/.test(location.protocol)) {
     if (!act || act.done || now - act.at > 60000) return;
     act.done = true;
     const key = JSON.stringify(act.got);
-    if (key === said.key && now - said.at < 1500) return; // a double click
+    if (key === said.key && now - said.at < 1500) return; // a double click, or Enter, which also presses the form's button
     said = { key, at: now };
     if (act.got.pass) return ipcRenderer.send('pw:submit', act.got);
     named = act.got.user;
     ipcRenderer.send('pw:name', act.got);
   };
   // sure: tell now. near: it was something to press in this form, so its disappearance is proof enough.
-  const deed = (g, sure, near, enter) => {
+  const deed = (g, sure, near) => {
     const got = g && take(g);
     if (!got) return;
-    act = { got, box: g.box, el: g.fresh || g.cur || g.user, at: performance.now(), done: false, near, enter };
+    act = { got, box: g.box, el: g.fresh || g.cur || g.user, at: performance.now(), done: false, near };
     if (sure) finish();
   };
   // The browser itself stops a form with an empty or wrong required field: then no sign-in happens.
@@ -409,17 +412,18 @@ if (/^https?:$/.test(location.protocol)) {
     const s = label(b);
     if (NOT.test(s) || /^(checkbox|switch|tab|radio|option|menuitem)$/.test(attr(b, 'role'))) return 'no';
     const home = holds(g.box, b) || formOf(b) === g.box;
+    const fits = (g.fresh || g.quiet ? JOIN.test(s) || SAVE.test(s) : LOGIN.test(s)) || GO.test(s);
+    if (!fits && (g.fresh || g.quiet ? LOGIN : JOIN).test(s)) return 'no';
     if (home && isSubmit(b) && formOf(b)) return 'yes';
-    const fits = (g.fresh ? JOIN.test(s) || SAVE.test(s) : LOGIN.test(s)) || GO.test(s);
     if (b.localName === 'a' && /^(?!#|javascript:|$)/i.test(attr(b, 'href')) && !(home && fits)) return 'no';
-    if (!fits && (LOGIN.test(s) || JOIN.test(s) || SAVE.test(s))) return 'no';
+    if (!fits && SAVE.test(s)) return 'no';
     let near = g.box;
     for (let i = 0; i < 4 && near && up(near); i++) near = up(near);
     return fits && (home || holds(near, b)) ? 'yes' : 'maybe';
   };
   // The thing that was pressed: a real button or link, something named like one, or anything with a hand cursor.
   const pressed = (path) => {
-    const near = path.slice(0, 6).filter((n) => n.nodeType === 1);
+    const near = path.slice(0, 10).filter((n) => n.nodeType === 1);
     return near.find((n) => n.matches(BUTTON + ', a')) || near.slice(0, 4).find((n) => /button|btn|submit/i.test(n.localName + ' ' + attr(n, 'class') + ' ' + attr(n, 'id')))
       || (near[0] && getComputedStyle(near[0]).cursor === 'pointer' ? near[0] : null);
   };
@@ -437,15 +441,13 @@ if (/^https?:$/.test(location.protocol)) {
     hurry();
     const path = e.composedPath();
     if (!(some || typed.size) || !path[0].closest || path[0].closest('input:not([type=submit]):not([type=image]):not([type=button]), select, textarea, label')) return;
-    // Enter in a field makes the browser press the form's button by itself: that is the same sign-in.
-    if (e.detail === 0 && act && act.enter && performance.now() - act.at < 500) return;
     const b = pressed(path);
     const list = groups().filter(take);
     const g = b ? owner(list, b) : list.find((x) => x.run.length);
     if (!g) return;
     const v = b ? verdict(b, g) : 'maybe';
     if (v === 'no') { if (act && !act.done) act = null; return; }
-    deed(g, v === 'yes' && !stopped(g.box, b), !!b, false);
+    deed(g, v === 'yes' && !stopped(g.box, b), !!b);
   };
   const onSubmit = (e) => {
     if (!e.isTrusted) return;
@@ -454,28 +456,29 @@ if (/^https?:$/.test(location.protocol)) {
     if (act && act.box === form && performance.now() - act.at < 60000) return finish();
     const list = groups().filter((g) => (g.box === form || holds(form, g.box)) && take(g));
     const g = e.submitter ? owner(list, e.submitter) : list[0];
-    if (g && !(e.submitter && verdict(e.submitter, g) === 'no')) deed(g, true, true, false);
+    if (g && !(e.submitter && verdict(e.submitter, g) === 'no')) deed(g, true, true);
   };
   // Leaving: a form sent by the page's own script gives no submit event, only this.
   const onLeave = () => { if (act && act.near) finish(); };
 
   const onTap = (e) => {
     if (!e.isTrusted) return;
+    if (inner) aim(e);
+    if (e.button) return; // the right one opens a menu
     const on = e.composedPath()[0];
     tap = { at: performance.now(), x: e.clientX, y: e.clientY, on };
-    if (inner) aim(e);
-    if (on === field) { by = 'click'; fresh = true; tell(); }
+    if (on === field) { by = 'click'; anew = true; tell(); }
   };
   const onKey = (e) => {
     if (!e.isTrusted) return;
     if (e.key === 'Tab') tab = performance.now();
     const el = e.composedPath()[0];
     if (!el || el !== field) return;
-    if (e.key === 'ArrowDown') { by = 'key'; fresh = true; tell(); }
-    if (e.key === 'Enter' && !e.repeat && !e.isComposing) { const g = groupOf(el); if (g) deed(g, !stopped(g.box), true, true); }
+    if (e.key === 'ArrowDown') { by = 'key'; anew = true; tell(); }
+    if (e.key === 'Enter' && !e.repeat && !e.isComposing) { const g = groupOf(el); if (g) deed(g, !stopped(g.box), true); }
   };
   // Tab pressed in the page around this frame: only its release is heard here.
-  const onKeyUp = (e) => { if (e.isTrusted && e.key === 'Tab' && field && by === 'page' && performance.now() - came < 1000) { by = 'key'; fresh = true; tell(); } };
+  const onKeyUp = (e) => { if (e.isTrusted && e.key === 'Tab' && field && by === 'page' && performance.now() - came < 1000) { by = 'key'; anew = true; tell(); } };
   const onInput = (e) => {
     const el = e.composedPath()[0];
     if (!e.isTrusted || !el || !isField(el)) return;
@@ -500,11 +503,15 @@ if (/^https?:$/.test(location.protocol)) {
     else el.setSelectionRange && /text|password|tel/.test(el.type) && el.setSelectionRange(value.length, value.length);
     return el;
   };
-  // Only on the address it was meant for, and only where nobody on the way can change the page (https, or this computer).
-  const allowed = (m) => !!m && m.origin === location.origin && isSecureContext;
+  // Only on the address it was meant for. A page without encryption (a router at home, an old forum) gets only what was saved
+  // without it: that is the main process's rule, and its card says so. An https frame inside an http page gets nothing.
+  const allowed = (m) => !!m && m.origin === location.origin && (isSecureContext || location.protocol === 'http:');
   // A field that the person can't see from the one they were in gets nothing.
   const nearby = (el) => !last || !last.isConnected || Math.abs(el.getBoundingClientRect().top - last.getBoundingClientRect().top) < 800;
   const target = (want) => { const list = groups(); return (last && list.find((g) => g.user === last || g.run.includes(last))) || list.find(want) || null; };
+  // The person may also ask from the menu of a field that was taken for something else, or for nothing: then that field gets it.
+  const odd = (g) => { const el = active(); return el && isField(el) && !(g && (g.user === el || g.run.includes(el))) ? el : null; };
+  const ready = (el) => !!el && el.isConnected && !el.disabled && shown(el) && nearby(el);
   const answer = (user, pass) => {
     tell();
     // A moment later, when the page has had its say: an honest answer.
@@ -512,18 +519,23 @@ if (/^https?:$/.test(location.protocol)) {
   };
 
   ipcRenderer.on('pw:fill', (_e, m) => {
-    const g = allowed(m) && (target((x) => x.cur && !x.fresh) || target((x) => x.step));
-    if (!g) return answer(null, null);
+    if (!allowed(m)) return answer(null, null);
+    const g = target((x) => x.cur && !x.fresh) || target((x) => x.step && !x.quiet);
+    const here = odd(g);
     let user = null, pass = null;
-    if (typeof m.user === 'string' && g.user && !g.user.disabled && !g.user.readOnly && shown(g.user) && nearby(g.user)) user = put(g.user, m.user);
-    // Not into "new password", unless that is the very field the person was in.
-    const to = g.cur || (g.run.includes(last) ? last : null);
-    if (typeof m.pass === 'string' && m.pass && to && to.isConnected && !to.disabled && shown(to) && nearby(to)) pass = put(to, m.pass);
+    const name = g ? g.user : here && !isPass(here) ? here : null;
+    if (typeof m.user === 'string' && ready(name) && !name.readOnly) user = put(name, m.user);
+    // Not into "new password", unless that is the very field the person is in.
+    const to = here && isPass(here) ? here : g && (g.cur || (g.run.includes(last) ? last : null));
+    if (typeof m.pass === 'string' && m.pass && ready(to)) pass = put(to, m.pass);
     answer(user, pass);
   });
   ipcRenderer.on('pw:new', (_e, m) => {
-    const g = allowed(m) && typeof m.pass === 'string' && m.pass && target((x) => x.fresh);
-    const to = g ? [g.fresh, g.again].filter((x) => x && !x.disabled && shown(x) && nearby(x)) : [];
+    if (!allowed(m) || typeof m.pass !== 'string' || !m.pass) return answer(null, null);
+    const g = target((x) => x.fresh);
+    const el = active();
+    const asked = el && isField(el) && isPass(el) && !(g && (g.fresh === el || g.again === el)) ? [el] : null;
+    const to = (asked || (g ? [g.fresh, g.again] : [])).filter(ready);
     to.forEach((x) => put(x, m.pass));
     answer(null, to[0]);
   });
@@ -585,7 +597,7 @@ if (/^https?:$/.test(location.protocol)) {
     some = list.length > 0;
     if (act && !act.done && act.near && !(act.el.isConnected && shown(act.el))) finish();
     const pass = list.filter((g) => g.run.length);
-    const s = { pass: pass.length > 0, user: list.some((g) => g.user && !g.fresh), fresh: pass.length > 0 && pass.every((g) => g.fresh) };
+    const s = { pass: pass.length > 0, user: list.some((g) => g.user && !g.fresh && !g.quiet), fresh: pass.length > 0 && pass.every((g) => g.fresh) };
     const sig = JSON.stringify(s);
     if (sig !== (told || '{"pass":false,"user":false,"fresh":false}')) { told = sig; ipcRenderer.send('pw:state', s); }
     if (field) { if (field.isConnected) tell(); else { field = null; follow(null); hush(); } }
