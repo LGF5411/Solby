@@ -576,14 +576,22 @@
       const s = JSON.stringify(o);
       if (s !== sentRect) { sentRect = s; solby.send('overlay:size', o); }
     }
-    // Where the card itself is: a film lies in a window above this one and has to leave the place free.
-    if (ST.film) {
-      const box = $('box');
-      const st = box.querySelector('.kstem');
-      const o = { key: ST.layerKey, x: modal ? box.offsetLeft : +root.dataset.left, y: modal ? box.offsetTop : +root.dataset.top, w: box.offsetWidth, h: box.offsetHeight, r: Math.min(26, parseFloat(getComputedStyle(box).borderTopLeftRadius) || 0, box.offsetHeight / 2), stem: st ? st.offsetLeft + st.offsetWidth / 2 : 0 };
-      const s = JSON.stringify(o);
-      if (s !== sentBox) { sentBox = s; solby.send('overlay:box', o); }
-    }
+    tellBox();
+  }
+
+  // Where the card itself is: a film lies in a window above this one and has to leave the place free (main/film.js).
+  // Asked again whenever the card grows or shrinks: pictures arrive, a list gets longer.
+  let watched = null;
+  const watch = new ResizeObserver(() => tellBox());
+  function tellBox() {
+    const box = $('box');
+    if (box !== watched) { watch.disconnect(); watched = box; if (box) watch.observe(box); }
+    if (!box || !ST.film || !ST.layer) return;
+    const modal = ST.layer.mode === 'modal';
+    const st = box.querySelector('.kstem');
+    const o = { key: ST.layerKey, x: modal ? box.offsetLeft : +root.dataset.left, y: modal ? box.offsetTop : +root.dataset.top, w: box.offsetWidth, h: box.offsetHeight, r: Math.min(26, parseFloat(getComputedStyle(box).borderTopLeftRadius) || 0, box.offsetHeight / 2), stem: st ? st.offsetLeft + st.offsetWidth / 2 : 0 };
+    const s = JSON.stringify(o);
+    if (s !== sentBox) { sentBox = s; solby.send('overlay:box', o); }
   }
 
   // ---------- actions ----------

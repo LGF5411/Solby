@@ -167,7 +167,7 @@ function where(t) {
     holes.push({ x: box.x, y: box.y, w: box.w, h: box.h, r: box.r });
     if (box.stem) holes.push({ x: box.x + box.stem - 9, y: box.y - 9, w: 18, h: 10, r: 0 });
   }
-  return { x: b.x, y: b.y, w: b.width, h: b.height, radius: S.fullscreen ? 0 : 12, show: true, holes };
+  return { x: b.x, y: b.y, w: b.width, h: b.height, radius: S.fullscreen ? 0 : 11, show: true, holes }; // one less than the page below: a window's corner has no soft edge, and its dark ground would show as dots
 }
 // Called whenever pages or cards move; only what changed is said.
 function sync() {

@@ -73,11 +73,13 @@ module.exports = async ({ C, S, step, ok, until, shell, over, wait }) => {
     await step(name, async () => {
       const x = C.addTab({ url });
       ok(await until(() => x.film && !x.loading && re.test(x.title), 40000), url + ' opens', [x.title, x.error]);
+      ok(await until(() => S.filmFocus === x.film.id, 5000), 'with the keyboard', [S.filmFocus, C.win.isFocused(), S.pop && S.pop.kind, await shell('document.hasFocus()+" "+document.activeElement.id')]);
+      ok(await until(() => shell('document.getElementById("bar").querySelector("input").value').then((v) => v.includes(C.hostOf(url).replace('www.', '')))), 'and its own address in the bar', await shell('document.getElementById("bar").querySelector("input").value'));
       await wait(3500);
       if (name === 'l8-spotify') { C.openPop('site', S.anchors.site); await wait(900); }
     }, 200);
   }
   C.closePop();
   await C.film.stop();
-  ok(!(await ps('Get-Process solby-cinema -ErrorAction SilentlyContinue')), 'the program ends when it is told to');
+  ok((await ps('@(Get-Process solby-cinema -ErrorAction SilentlyContinue).Count')) === '0', 'the program ends when it is told to');
 };
