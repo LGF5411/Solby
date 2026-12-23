@@ -9,7 +9,7 @@ const http = require('http');
 const path = require('path');
 
 const PRELOAD = path.join(__dirname, '..', '..', 'src', 'preload', 'forms.js');
-const CHANNELS = ['pw:state', 'pw:focus', 'pw:blur', 'pw:submit', 'pw:name', 'pw:filled'];
+const CHANNELS = ['pw:state', 'pw:focus', 'pw:blur', 'pw:submit', 'pw:name', 'pw:filled', 'pw:again', 'pw:cut', 'pw:unmade'];
 const WHO = 'anna@example.com', PASS = 'S3cret!pass';
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (fn, ms = 2500) => { for (const end = Date.now() + ms; Date.now() < end;) { const r = await fn(); if (r) return r; await wait(20); } return null; };
@@ -398,7 +398,7 @@ const CASES = {
     ok(await L.wait('pw:state', (x) => !x.pass) && L.all('pw:submit').length === 2, 'once, and then the form is gone', [L.all('pw:submit'), L.last('pw:state')]);
   },
   'both forms': async (L, ok) => {
-    await plain('both')(L, ok);
+    await plain('both', { state: Object.assign({}, LOGIN, { both: true }) })(L, ok);
     await L.open('both.html');
     await L.click('#p2');
     ok(await L.wait('pw:focus', (m) => m.kind === 'new'), 'the other password is a new one', L.last('pw:focus'));
@@ -409,7 +409,7 @@ const CASES = {
     ok(same(await L.wait('pw:submit'), { user: WHO, pass: 'Brand-New-9', old: '', fresh: true }), 'the sign-up is told as such', L.last('pw:submit'));
   },
   'both in one form': async (L, ok) => {
-    await plain('one-form')(L, ok);
+    await plain('one-form', { state: Object.assign({}, LOGIN, { both: true }) })(L, ok);
     await L.open('one-form.html');
     await L.write('#p', 'half-typed'); await L.write('#u2', WHO);
     await L.click('#p2'); await L.wait('pw:focus', (m) => m.kind === 'new');

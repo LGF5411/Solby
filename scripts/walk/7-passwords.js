@@ -446,4 +446,53 @@ module.exports = async ({ C, S, base, step, ok, until, shell, over, page, wait }
     C.closePop();
     C.closeTab(t.id, true);
   }, 0);
+
+  await step('p28-stays', async () => {
+    // A sign-in and a sign-up on one page: the refused sign-up must not touch the account that works.
+    const o = named('woo');
+    V().put({ origin: o, user: 'anna@example.com', pass: 'Works-2' });
+    let t = C.addTab({ url: o + '/both' });
+    await until(() => !t.loading && t.title === 'Both');
+    await wait(400);
+    await type('u2', 'anna@example.com', t);
+    await click('#p2', t);
+    await until(() => S.pwCard && S.pwCard.pass);
+    await press('make');
+    await until(async () => (await page('document.getElementById("p2").value', t)).length > 13);
+    await click('#go2', t);
+    await until(() => t.title === 'Both again');
+    await wait(1800);
+    ok(kind() !== 'pwsave' && V().find(o + '/').some((x) => x.user === 'anna@example.com' && V().secret(x.id) === 'Works-2'), 'side by side: a refused sign-up leaves the account alone', kind());
+    C.closeTab(t.id, true);
+    // A list of users in a home server: two people, two strong passwords, no form and no page load.
+    t = C.addTab({ url: named('nas') + '/users' });
+    await until(() => !t.loading && t.title === 'Users');
+    await wait(400);
+    const made = [];
+    for (const who of ['anna', 'boris']) {
+      await type('u', who, t);
+      await click('#p', t);
+      ok(await until(() => S.pwCard && S.pwCard.pass), 'a strong password for ' + who);
+      await press('make');
+      await until(async () => { const v = await page('document.getElementById("p").value', t); if (v.length > 13 && !made.includes(v)) { made.push(v); return true; } return false; });
+      await click('#add', t);
+      await until(async () => (await page('document.getElementById("p").value', t)) === '');
+      await wait(300);
+    }
+    ok(made.length === 2 && made.every((p) => V().list().some((x) => V().secret(x.id) === p)), 'both are kept', [made.length, V().find(named('nas') + '/').length]);
+    C.closeTab(t.id, true);
+  }, 300);
+
+  await step('p29-impatient', async () => {
+    const t = await open('/spa-slow', 'App slow');
+    await type('u', 'hanna', t);
+    await type('p', 'Ruhnu-88-sea', t);
+    await click('#go', t);
+    await wait(700);
+    await click('#go', t);
+    ok(await until(() => t.title === 'Inside'), 'a second press while the site is thinking');
+    ok(await until(() => kind() === 'pwsave'), 'does not lose the question', kind());
+    await press('later');
+    C.closeTab(t.id, true);
+  }, 0);
 };

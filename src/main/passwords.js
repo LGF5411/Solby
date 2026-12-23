@@ -53,6 +53,7 @@ function wire(wc, t) {
     if (at && at.wc === wc) drop();
     later(t);
   };
+  wc.on('did-start-navigation', (d) => { if (d.isMainFrame && !d.isSameDocument && again(bag(t), bag(t).left)) wentOn(t); });
   wc.on('did-navigate', clear);
   wc.on('did-stop-loading', () => later(t));
   // The frame object lives on when its page changes, and a page without fields says nothing: its old state must go.
@@ -163,9 +164,10 @@ function make() {
   const c = S.pwCard, a = at;
   if (!c || !c.pass || !a || c.key !== a.key || gone(a.f) || a.f.origin !== a.origin) return;
   // An entry of its own: put() could take a nameless one, an old router for example, for the same account.
-  // Made twice for one form, it stays one entry.
-  const it = bag(a.t).made, again0 = it && !it.sent && it.origin === a.origin && V.get(it.id);
-  try { bag(a.t).made = { id: again0 ? V.edit(it.id, { pass: c.pass }) && it.id : V.change(() => V.add({ origin: a.origin, pass: c.pass })), origin: a.origin, pass: c.pass, sent: false }; } catch (e) { failed(); return; }
+  // One taken out of its field by hand gives its entry to the next; otherwise it may belong to an account just made (a list
+  // of users in a home server): one entry too many is better than one lost.
+  const it = bag(a.t).made, again0 = it && it.free && it.origin === a.origin && V.get(it.id);
+  try { bag(a.t).made = { id: again0 ? V.edit(it.id, { pass: c.pass }) && it.id : V.change(() => V.add({ origin: a.origin, pass: c.pass })), origin: a.origin, pass: c.pass, sent: false, at: C.now() }; } catch (e) { failed(); return; }
   a.f.send('pw:new', { origin: a.origin, pass: c.pass });
   dismiss(1500);
   C.focusPage();
@@ -192,7 +194,9 @@ function sent(w, m) {
   if (typed) b.name = null;
   // A strong password from Solby is in the vault already, without a name. The person may have added a sign the site wants.
   const it = b.made && b.made.origin === w.origin && V.get(b.made.id) ? b.made : null;
-  const made = it && (it.pass === pass || (m.fresh && !it.sent)) ? it : null;
+  // As long as it has no name (not sent yet, or refused for a known account) it can still change; not when it is the old one now.
+  const open = it && m.fresh && old !== it.pass && C.now() - it.at < 10 * 60000 && !V.get(it.id).user;
+  const made = it && (it.pass === pass || open) ? it : null;
   const own = all.filter((x) => x.exact && !(made && x.id === made.id));
   const named = own.filter((x) => x.user);
   // The account whose password this is: for certain by the old password or the name, or as a guess when there is only one.
@@ -212,7 +216,7 @@ function sent(w, m) {
   if (!sure && (!on('savePass') || V.never(w.origin))) return;
   const names = own.map((x) => x.user);
   b.left = {
-    id: ++seq, origin: w.origin, pass, old, at: C.now(), state: 'wait', wc: w.wc, fresh: !!m.fresh, made: made ? made.id : 0,
+    id: ++seq, origin: w.origin, pass, old, at: C.now(), state: 'wait', wc: w.wc, fresh: !!m.fresh, change: !!m.fresh && (!!old || !typed), made: made ? made.id : 0,
     prev: sure ? sure.id : 0,
     user: user || (prev ? prev.user : is.id ? V.get(is.id).user : '') || (names.length === 1 ? names[0] : '')
   };
@@ -228,7 +232,10 @@ function later(t) {
 // The same sort of form as the one that was sent, still there or back again: the site did not let the person in.
 // A form for changing the password, or a field that came filled in (Wi-Fi in a router), stands behind the sign-in.
 // Neither does a form for a new password that emptied itself without a new page: it took it.
-const again = (b, x) => [...b.forms.values()].some((f) => f.pass && !f.set && f.fresh === x.fresh && !(x.fresh && f.empty && !x.moved) && f.wc === x.wc && C.siteOf(f.origin) === C.siteOf(x.origin));
+const again = (b, x) => !!x && [...b.forms.values()].some((f) => f.pass && !f.set && (f.both || f.fresh === x.fresh) && !(x.fresh && f.empty && !x.moved) && f.wc === x.wc && C.siteOf(f.origin) === C.siteOf(x.origin));
+
+// The form was still there after the answer, and the person has just gone on by hand ("Forgot the password?"): it was refused.
+function wentOn(t) { const l = t.pw && t.pw.left; if (l && l.state === 'wait' && !l.change && (t.touch || 0) > l.at + 400 && C.now() - t.touch < 1200) l.state = 'no'; }
 
 // The person chose Solby's strong password for an account they have, and the site took it: no more questions.
 function accepted(t, x) {
@@ -250,7 +257,8 @@ function judge(t) {
   if (left.state === 'wait') {
     if (t.loading && age < 20000) { later(t); return; }
     for (const [k, x] of b.forms) if (gone(x.f)) b.forms.delete(k);
-    if (again(b, left)) { if (left.moved) left.state = 'no'; } else if (left.prev && accepted(t, left)) return; else { left.state = 'ask'; left.shown = 0; }
+    // A form for changing the password often stays, with "Saved" over it: then the question comes when the person leaves.
+    if (again(b, left)) { if (left.moved && !left.change) left.state = 'no'; } else if (left.prev && accepted(t, left)) return; else { left.state = 'ask'; left.shown = 0; }
   }
   // The clock runs only while the card can be seen.
   if (left.state === 'ask' && !left.shown) { if (t.id === S.active) left.shown = C.now(); } else if (left.state === 'ask' && C.now() - left.shown > FOLD && !C.overlay.webContents.isFocused()) left.state = 'folded';
@@ -299,7 +307,7 @@ function decide(d) {
 function keyInfo(t) {
   const b = t && t.pw;
   if (!b || !usable() || t.blocked || t.error) return null;
-  if (b.left && /ask|folded/.test(b.left.state)) return { ask: true, n: 0 };
+  if (b.left && (/ask|folded/.test(b.left.state) || (b.left.change && C.now() - b.left.at > 2500))) return { ask: true, n: 0 };
   const f = formOf(t);
   const n = f && on('fillPass') ? V.find(f.origin + '/').length : 0;
   return n || (b.left && C.now() - b.left.at > 2500) ? { ask: false, n } : null; // a refused password can still be saved by hand
@@ -317,7 +325,7 @@ function openKeys() {
   if (!t || !t.pw) return;
   const x = t.pw.left;
   if (x && x.state === 'ask') { x.state = 'folded'; C.focusPage(); C.broadcast(); return; }
-  if (x && (/ask|folded/.test(x.state) || !(keyInfo(t) || {}).n)) { t.pw.left.state = 'ask'; t.pw.left.shown = C.now(); S.pop = null; later(t); C.broadcast(); return; }
+  if (x && ((keyInfo(t) || {}).ask || !(keyInfo(t) || {}).n)) { t.pw.left.state = 'ask'; t.pw.left.shown = C.now(); S.pop = null; later(t); C.broadcast(); return; }
   const f = formOf(t);
   if (!f) return;
   keysFor = f;
@@ -594,11 +602,11 @@ function setupPasswords() {
     try { fn(w, m && typeof m === 'object' ? m : {}); } catch (err) { console.error('[passwords]', channel, err.name); } // never the message: it could quote what was typed
   });
   hear('pw:state', (w, m) => {
-    const f = bag(w.t).forms;
-    if (m.pass || m.user) f.set(w.key, { t: w.t, f: w.f, origin: w.origin, wc: w.wc, pop: w.pop, key: w.key, pass: !!m.pass, user: !!m.user, fresh: !!m.fresh, set: !!m.set, empty: !!m.empty }); else f.delete(w.key);
+    const f = bag(w.t).forms, l = bag(w.t).left, was = again(bag(w.t), l);
+    if (m.pass || m.user) f.set(w.key, { t: w.t, f: w.f, origin: w.origin, wc: w.wc, pop: w.pop, key: w.key, pass: !!m.pass, user: !!m.user, fresh: !!m.fresh, set: !!m.set, empty: !!m.empty, both: !!m.both }); else f.delete(w.key);
+    if (was && !m.empty && !again(bag(w.t), l)) wentOn(w.t); // "Forgot it?" inside a page that never reloads
     // The form came back with an error after a moment of "Signing in…": it was refused after all.
-    const l = bag(w.t).left;
-    if (l && l.state === 'ask' && C.now() - (l.shown || C.now()) < 15000 && again(bag(w.t), l) && !C.overlay.webContents.isFocused()) l.state = 'no';
+    if (l && l.state === 'ask' && !l.change && C.now() - (l.shown || C.now()) < 15000 && again(bag(w.t), l) && !C.overlay.webContents.isFocused()) l.state = 'no';
     later(w.t);
     C.broadcast();
   });
@@ -623,7 +631,9 @@ function setupPasswords() {
   });
   hear('pw:name', (w, m) => { const user = str(m.user, 400).trim(); if (user) bag(w.t).name = { user, site: C.siteOf(w.origin), at: C.now() }; });
   hear('pw:submit', sent);
-  hear('pw:retry', (w) => { const l = bag(w.t).left; if (l && l.state === 'wait') l.state = 'no'; });
+  // The same once more: an impatient second press while the site is still thinking.
+  hear('pw:again', (w) => { const l = bag(w.t).left; if (l && l.wc === w.wc) { l.at = C.now(); if (l.state === 'no' && !l.moved) l.state = 'wait'; } });
+  hear('pw:unmade', (w) => { const x = bag(w.t).made; if (x && x.origin === w.origin && !x.sent) x.free = true; });
   // The page cut the strong password down to what it allows: that is the password now.
   hear('pw:cut', (w, m) => { const x = bag(w.t).made; if (x && x.origin === w.origin && m.length > 0 && m.length < x.pass.length) { x.pass = x.pass.slice(0, m.length); tried(() => V.edit(x.id, { pass: x.pass })); } });
   hear('pw:filled', (w, m) => { const u = bag(w.t).used; if (u && m.pass && u.origin === w.origin && !w.t.private) { V.touch(u.id); face(w.t, w.origin); } }); // private tabs leave no date behind

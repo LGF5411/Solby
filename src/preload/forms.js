@@ -376,9 +376,7 @@ if (/^https?:$/.test(location.protocol)) {
   let act = null;
   let said = { key: '', at: 0 };
   let named = '';
-  let waits = 0; // since when a sent password waits for the site's answer
-  // The form is still here a moment later and the person does something else on the page: they were not let in.
-  const goesOn = () => { if (waits && performance.now() - waits > 700 && some) { waits = 0; ipcRenderer.send('pw:retry'); } };
+  let waits = false; // a password was sent from here
 
   const looksLikeName = (s) => /^\S+@\S+\.\S+$/.test(s) || /^\+?\d[\d ()-]{5,}$/.test(s);
   const userOf = (g) => {
@@ -399,9 +397,9 @@ if (/^https?:$/.test(location.protocol)) {
     if (!act || act.done || now - act.at > 60000) return;
     act.done = true;
     const key = JSON.stringify(act.got);
-    if (key === said.key && now - said.at < 1500) return; // a double click, or Enter, which also presses the form's button
+    if (key === said.key && now - said.at < 1500) return ipcRenderer.send('pw:again', {}); // a double click, or Enter, which also presses the form's button
     said = { key, at: now };
-    if (act.got.pass) { waits = now; return ipcRenderer.send('pw:submit', act.got); }
+    if (act.got.pass) { waits = true; return ipcRenderer.send('pw:submit', act.got); }
     named = act.got.user;
     ipcRenderer.send('pw:name', act.got);
   };
@@ -445,7 +443,6 @@ if (/^https?:$/.test(location.protocol)) {
   };
   const onClick = (e) => {
     if (!e.isTrusted) return;
-    goesOn();
     hurry();
     const path = e.composedPath();
     if (!(some || typed.size) || !path[0].closest || path[0].closest('input:not([type=submit]):not([type=image]):not([type=button]), select, textarea, label')) return;
@@ -490,12 +487,17 @@ if (/^https?:$/.test(location.protocol)) {
   const onInput = (e) => {
     const el = e.composedPath()[0];
     if (!e.isTrusted || !el || !isField(el)) return;
-    if (isPass(el)) { goesOn(); secret.add(el); if (el.value) typed.set(el, el.value); else typed.delete(el); }
+    if (isPass(el)) {
+      secret.add(el);
+      if (el.value) typed.set(el, el.value);
+      else { if (given && typed.get(el) === given && !act) ipcRenderer.send('pw:unmade', {}); typed.delete(el); }
+    }
     act = null;
     if (el === field) { by = 'type'; if (sent) tell(); } // a field that is not for signing in does not become one by typing
   };
 
   // ---------- filling ----------
+  let given = ''; // the strong password that Solby put here last
   // The value is set from the isolated world, so it goes past whatever the page put over el.value (React watches it that way)
   // and the page's framework sees a change when the event comes. The keys are for old sites that listen only to them.
   const put = (el, value) => {
@@ -545,6 +547,7 @@ if (/^https?:$/.test(location.protocol)) {
     const asked = el && isField(el) && isPass(el) && !(g && (g.fresh === el || g.again === el)) ? [el] : null;
     const to = (asked || (g ? [g.fresh, g.again] : [])).filter(ready);
     to.forEach((x) => put(x, m.pass));
+    given = m.pass;
     // Some pages cut what is too long for them: then the shorter one is the password.
     const cut = () => { const v = to[0] ? to[0].value : ''; if (v && v !== m.pass && m.pass.startsWith(v)) { to.forEach((x) => typed.set(x, v)); ipcRenderer.send('pw:cut', { length: v.length }); } };
     cut();
@@ -612,6 +615,8 @@ if (/^https?:$/.test(location.protocol)) {
     const s = { pass: pass.length > 0, user: list.some((g) => g.user && !g.fresh && !g.quiet), fresh: pass.length > 0 && pass.every((g) => g.fresh) };
     // Every password came filled in by the page: that is a page of settings (Wi-Fi in a router), not a sign-in that failed.
     if (pass.length && pass.every((g) => g.run.every((x) => x.value && !typed.has(x)))) s.set = true;
+    // A sign-in and a sign-up side by side: whichever was sent, it is still there.
+    if (!s.fresh && pass.some((g) => g.fresh)) s.both = true;
     if (s.fresh && waits) s.empty = pass.every((g) => g.run.every((x) => !x.value)); // the form took the new password and emptied itself
     const sig = JSON.stringify(s);
     if (sig !== (told || '{"pass":false,"user":false,"fresh":false}')) { told = sig; ipcRenderer.send('pw:state', s); }
