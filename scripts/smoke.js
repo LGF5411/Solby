@@ -19,9 +19,10 @@ const run = (part) => new Promise((done) => {
   const report = path.join(profile, 'walk.json');
   const env = Object.assign({}, process.env, { SOLBY_DEV: path.join(__dirname, 'walk.js'), SOLBY_PART: part, SOLBY_USERDATA: profile, SOLBY_OUT: report, SOLBY_SHOTS: /screens|passwords/.test(part) ? shots : '' });
   const net = /net/.test(part);
+  const named = net || /passwords/.test(part); // sites with names of their own: *.solby-test.com is this computer
   if (net) Object.assign(env, { SOLBY_SMOKE: '1', SOLBY_SIGNIN_TEST: 'accounts.solby-test.com' });
-  if (net) env.NO_PROXY = env.no_proxy = [env.NO_PROXY || env.no_proxy, '.solby-test.com'].filter(Boolean).join(',');
-  const args = (net ? ['--host-resolver-rules=MAP *.solby-test.com 127.0.0.1'] : []).concat([root], process.platform === 'linux' ? ['--no-sandbox'] : []);
+  if (named) env.NO_PROXY = env.no_proxy = [env.NO_PROXY || env.no_proxy, '.solby-test.com'].filter(Boolean).join(',');
+  const args = (named ? ['--host-resolver-rules=MAP *.solby-test.com 127.0.0.1'] : []).concat([root], process.platform === 'linux' ? ['--no-sandbox'] : []);
   const child = headless ? spawn('xvfb-run', ['-a', '-s', '-screen 0 1360x860x24', electron].concat(args), { env, stdio: ['ignore', 'pipe', 'pipe'] }) : spawn(electron, args, { env, stdio: ['ignore', 'pipe', 'pipe'] });
   let said = '';
   const hear = (d) => { said += d; };

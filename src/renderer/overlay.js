@@ -50,6 +50,8 @@
   const note = (ico, text, color) => '<p class="note">' + icon(ico, 15, color ? 'color:var(--' + color + ')' : '') + '<span>' + esc(text) + '</span></p>';
   const btn = (a, v, text, cls) => '<button class="' + (cls || 'hov qbtn') + '" data-a="' + a + '" data-v="' + esc(v) + '">' + esc(text) + '</button>';
 
+  const doubt = (d) => (d.fake ? note('i-alert', t('This site could not prove who it is. The password may reach a stranger.'), 'warn') : d.open ? note('i-lock-open', t('Not encrypted. Others in this network can read the password.'), 'warn') : '');
+
   const PERM = {
     mic: ['i-mic', 'use your microphone', 'Microphone'], cam: ['i-cam', 'use your camera', 'Camera'], camMic: ['i-cam', 'use your camera and microphone', 'Camera and microphone'],
     geo: ['i-pin', 'know your location', 'Location'], notify: ['i-bell', 'show notifications', 'Notifications'], screen: ['i-monitor', 'see your screen', 'Screen'],
@@ -346,13 +348,13 @@
     pw(l) {
       const d = l.data;
       const r = d.at;
-      const list = d.items.map((x, i) => row('pw', 'i-user', x.user || t('No name'), { v: 'pick:' + x.id, sub: x.host, key: !i && !d.pass ? '↓' : '' })).join('');
-      const own = d.pass ? '<div class="mrow tall" style="gap:4px;padding-right:6px">' + icon('i-key', 17) + '<button class="two" data-a="pw" data-v="make" style="padding-left:8px"><span class="t1">' + esc(t('Use a strong password')) + '</span><small class="secret">' + esc(d.pass) + '</small></button><button class="hov ib sm" data-a="pw" data-v="again" title="' + esc(t('Another one')) + '" aria-label="' + esc(t('Another one')) + '">' + icon('i-reload', 15) + '</button></div>' : '';
+      const list = d.items.map((x) => row('pw', 'i-user', x.user || t('No name'), { v: 'pick:' + x.id, sub: x.host }).replace('@', '<wbr>@')).join(''); // a long name breaks at the sign that tells accounts apart
+      const own = d.pass ? '<div class="mrow tall" style="gap:4px;padding-right:6px">' + icon('i-key', 17) + '<button class="hov two" data-a="pw" data-v="make" style="margin:-3px 0;padding:6px 8px;border-radius:10px"><span class="t1">' + esc(t('Use a strong password')) + '</span><small class="secret">' + esc(d.pass) + '</small></button><button class="hov ib sm" data-a="pw" data-v="again" title="' + esc(t('Another one')) + '" aria-label="' + esc(t('Another one')) + '">' + icon('i-reload', 15) + '</button></div>' : '';
       return {
-        at: r ? { left: Math.round(Math.max(12, Math.min(ST.win.w - 12 - 280, r.x))), top: Math.round(r.y + r.h + 4), w: Math.round(Math.max(280, Math.min(420, r.w))) } : undefined, over: r ? r.y : 0,
-        w: 320, anchor: r ? undefined : ST.anchors.key, stem: !r, cls: 'flat', still: true, label: t('Saved passwords'), role: 'menu', sig: JSON.stringify([d.items, d.pass, d.host, r]),
+        at: r ? { left: Math.round(Math.max(12, Math.min(ST.win.w - 12 - 280, r.x))), top: Math.round(r.y + r.h + 4), w: Math.round(Math.max(280, Math.min(420, r.w))) } : undefined, over: r ? r.y : 0, roof: d.top + 4,
+        w: 320, anchor: r ? undefined : ST.anchors.key, stem: !r, cls: r ? 'flat' : '', still: true, label: t('Saved passwords'), role: 'menu', sig: JSON.stringify([d.items, d.pass, d.host, d.fake, r]),
         html: '<div class="pad">' + (d.host ? note('i-info', t('For {host}, inside this page', { host: d.host })) : '') + own + (own && list ? sep : '') + list +
-          (d.open ? note('i-lock-open', t('Not encrypted. Others in this network can read the password.'), 'warn') : '') + sep + row('pw', 'i-key', t('All passwords'), { v: 'all' }) + '</div>'
+          doubt(d) + sep + row('pw', 'i-key', t('All passwords'), { v: 'all' }) + '</div>'
       };
     },
 
@@ -374,7 +376,7 @@
         },
         html: '<div class="pad">' + head(icon('i-key', 17), ' ', d.host) +
           '<label class="fld">' + esc(t('User name')) + '<input class="txt" id="pwuser" autocomplete="off" spellcheck="false" value="' + esc(d.user) + '" placeholder="' + esc(t('Name or e-mail')) + '"></label>' +
-          '<div class="fld">' + esc(t('Password')) + '<div class="txt pwline"><span class="secret grow cut" id="pwpass">••••••••••</span><button class="hov ib sm" data-a="pw" data-v="peek" title="' + esc(t('Show')) + '" aria-label="' + esc(t('Show the password')) + '">' + icon('i-eye', 16) + '</button></div></div>' +
+          '<div class="fld">' + esc(t('Password')) + '<div class="txt pwline"><span class="secret grow cut" id="pwpass">••••••••••</span><button class="hov ib sm" data-a="pw" data-v="peek" title="' + esc(t('Show the password')) + '" aria-label="' + esc(t('Show the password')) + '">' + icon('i-eye', 16) + '</button></div></div>' +
           (d.open ? note('i-lock-open', t('Not encrypted. Others in this network can read the password.'), 'warn') : '') +
           '<div class="acts">' + btn('pw', 'save', t('Save'), 'pbtn') + btn('pw', 'later', t('Not now')) + btn('pw', 'never', t('Never here'), 'hov qbtn bare') + '</div></div>'
       };
@@ -385,8 +387,8 @@
       const d = l.data;
       return {
         w: 348, anchor: ST.anchors.key, label: t('Saved passwords'), sig: JSON.stringify(d.items),
-        html: '<div class="pad">' + head(icon('i-key', 17), t('Passwords'), d.host) + d.items.map((x) => '<div class="mrow" style="gap:4px;padding:0 3px 0 0">' + '<button class="hov mrow' + (x.host ? ' tall' : '') + '" style="flex:1;min-width:0" data-a="pw" data-v="pick:' + esc(x.id) + '" title="' + esc(t('Fill in on this page')) + '">' + icon('i-user', 17) + '<span class="two"><span class="t1">' + esc(x.user || t('No name')) + '</span>' + (x.host ? '<small class="cut">' + esc(x.host) + '</small>' : '') + '</span></button>' +
-          '<button class="hov ib sm" data-a="pw" data-v="pass:' + esc(x.id) + '" title="' + esc(t('Copy the password')) + '" aria-label="' + esc(t('Copy the password')) + ' ' + esc(x.user) + '">' + icon('i-copy', 15) + '</button></div>').join('') + '<div class="acts">' + btn('pw', 'all', t('All passwords')) + '</div></div>'
+        html: '<div class="pad">' + head(icon('i-key', 17), t('Passwords'), d.host) + d.items.map((x) => '<div class="mrow" style="gap:4px;padding:0 3px 0 0">' + '<button class="hov mrow' + (x.host ? ' tall' : '') + '" style="flex:1;min-width:0" data-a="pw" data-v="pick:' + esc(x.id) + '" title="' + esc(t('Fill in on this page')) + '">' + icon('i-user', 17) + '<span class="two"><span class="t1">' + esc(x.user || t('No name')).replace('@', '<wbr>@') + '</span>' + (x.host ? '<small class="cut">' + esc(x.host) + '</small>' : '') + '</span></button>' +
+          '<button class="hov ib sm" data-a="pw" data-v="pass:' + esc(x.id) + '" title="' + esc(t('Copy the password')) + '" aria-label="' + esc(t('Copy the password')) + ' ' + esc(x.user) + '">' + icon('i-copy', 15) + '</button></div>').join('') + doubt(d) + '<div class="acts">' + btn('pw', 'all', t('All passwords')) + '</div></div>'
       };
     },
 
@@ -502,7 +504,7 @@
     scroll.style.maxHeight = ST.win.h - 24 + 'px';
     const h = box.offsetHeight;
     if (p.top + h <= ST.win.h - 12) return;
-    if (spec.over && spec.over - h - 4 > 12) { p.top = spec.over - h - 4; root.dataset.top = p.top; return; } // above the field, never on it
+    if (spec.over && spec.over - h - 4 > spec.roof) { p.top = spec.over - h - 4; root.dataset.top = p.top; return; } // above the field, never on it
     const room = ST.win.h - p.top - 12;
     const a = spec.anchor;
     const side = ST.look.tabs === 'side' && a && a.x + a.w < 300 && a.y > 120;
@@ -571,6 +573,7 @@
   }
 
   // ---------- actions ----------
+  const eye = (open) => { const b = root.querySelector('[data-v=peek]'); const s = open ? t('Hide the password') : t('Show the password'); b.innerHTML = icon(open ? 'i-eyeoff' : 'i-eye', 16); b.title = s; b.setAttribute('aria-label', s); };
   const typed = (s) => (s === 'true' ? true : s === 'false' ? false : s);
   function act(a, v) {
     const send = solby.send;
@@ -608,7 +611,7 @@
       case 'login': return ST.perm && send('perm', { id: ST.perm.id, allow: true, name: $('lname').value, pass: $('lpass').value });
       case 'pw': {
         const id = ST.layer.data && ST.layer.data.id;
-        if (first === 'peek') { const el = $('pwpass'); if (el.dataset.open) { delete el.dataset.open; el.textContent = '••••••••••'; return undefined; } }
+        if (first === 'peek') { const el = $('pwpass'); if (el.dataset.open) { delete el.dataset.open; el.textContent = '••••••••••'; eye(false); return undefined; } }
         if (first === 'pass') return send('pw', { act: 'copy', id: second, what: first });
         return send('pw', { act: first, id: second || id, user: $('pwuser') ? $('pwuser').value : '' });
       }
@@ -657,7 +660,7 @@
   }, true);
 
   solby.on('focus-card', () => { const b = $('box'); if (b) (ST.layer && ST.layer.kind === 'pw' ? b.querySelector('button[data-a]') : b).focus(); });
-  solby.on('pw-peek', (d) => { const el = $('pwpass'); if (el && ST.layer && ST.layer.data && ST.layer.data.id === d.id) { el.dataset.open = '1'; el.textContent = d.pass; } });
+  solby.on('pw-peek', (d) => { const el = $('pwpass'); if (el && ST.layer && ST.layer.data && ST.layer.data.id === d.id) { el.dataset.open = '1'; el.textContent = d.pass; eye(true); } });
   solby.on('state', (p) => {
     const lang = ST && ST.lang;
     if (!ST && !p.full) return;

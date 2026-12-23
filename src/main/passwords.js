@@ -49,10 +49,20 @@ function wire(wc, t) {
   const clear = () => { for (const k of bag(t).forms.keys()) if (k.startsWith(id)) bag(t).forms.delete(k); if (at && at.wc === wc) drop(); later(t); };
   wc.on('did-navigate', clear);
   wc.on('did-stop-loading', () => later(t));
+  // The frame object lives on when its page changes, and a page without fields says nothing: its old state must go.
+  wc.on('did-frame-navigate', (_e, _url, _code, _text, main, pid, rid) => {
+    if (main) return;
+    for (const [k, x] of bag(t).forms) if (k.startsWith(id) && (gone(x.f) || (x.f.processId === pid && x.f.routingId === rid))) bag(t).forms.delete(k);
+    if (at && at.wc === wc && at.f.parent && (gone(at.f) || (at.f.processId === pid && at.f.routingId === rid))) drop();
+    later(t);
+  });
   // A frame does not notice when the page around it scrolls.
   wc.on('before-mouse-event', (_e, m) => { if (m.type === 'mouseWheel' && at && at.wc === wc && at.f.parent) drop(); });
   wc.once('destroyed', clear); // a sign-in window that did its job
 }
+
+// The person let this site in although its certificate was wrong: it may be somebody else.
+const doubted = (origin) => { try { return S.certOk.has(new URL(origin).host); } catch (e) { return false; } };
 
 // ---------- the card under a field ----------
 // Where the field is in Solby's window. Frames inside a page know their place only after a mouse press.
@@ -68,10 +78,13 @@ function choices(a) {
   if (!on('fillPass')) return [];
   if (a.kind === 'user' && a.joins) return []; // a new account wants a new name
   const typed = a.kind === 'user' ? a.text.trim().toLowerCase() : '';
-  const list = V.find(a.origin + '/').filter((x) => !typed || x.user.toLowerCase().includes(typed));
+  // A page can put the caret into its field by itself. Then only its own accounts show; those of a neighbour address (www. for
+  // game. of one site) wait for a click or a key, or a game with "arrows and Enter" would get a password for nothing.
+  const all = V.find(a.origin + '/').filter((x) => x.exact || a.by !== 'page');
+  const list = all.filter((x) => !typed || x.user.toLowerCase().includes(typed));
   // The name is already there in full: nothing to suggest, unless the person clicks into the field to choose another.
   if (typed && a.by !== 'click' && list.some((x) => x.user.toLowerCase() === typed)) return [];
-  return typed && a.by === 'click' && list.some((x) => x.user.toLowerCase() === typed) ? V.find(a.origin + '/') : list;
+  return typed && a.by === 'click' && list.some((x) => x.user.toLowerCase() === typed) ? all : list;
 }
 
 function card(a) {
@@ -85,15 +98,15 @@ function card(a) {
   const pass = !make ? '' : old && old.pass && old.key === a.key && old.max === a.max ? old.pass : generate({ max: a.max });
   const host = C.hostOf(a.origin);
   return {
-    key: a.key, tabId: a.t.id, max: a.max, at: spot(a), pass, open: /^http:/.test(a.origin) && !/^(localhost|127\.)/.test(host),
-    // A sign-in frame of another site says whose it is; a sibling address (id.site.com for www.site.com) is named too.
-    host: a.f.parent && C.siteOf(a.origin) !== C.siteOf(a.t.url) ? host : '',
+    key: a.key, tabId: a.t.id, max: a.max, at: spot(a), top: a.t.view.getBounds().y, pass, fake: doubted(a.origin), open: /^http:/.test(a.origin) && !/^(localhost|127\.)/.test(host),
+    // A frame that is not of this very address says whose it is, and every account says where it was saved if that was elsewhere.
+    host: a.f.parent && (C.siteOf(a.origin) !== C.siteOf(a.t.url) || items.some((x) => !x.exact)) ? host : '',
     items: items.slice(0, 20).map((x) => ({ id: x.id, user: x.user, host: x.exact ? '' : C.hostOf(x.origin) }))
   };
 }
 
 function offer() {
-  if (at && at.pop) { popMenu(at); return; }
+  if (at && at.pop) { if (S.pwCard) { S.pwCard = null; C.broadcast(); } popMenu(at); return; }
   const next = card(at);
   if (JSON.stringify(next) === JSON.stringify(S.pwCard || null)) return;
   // A page could slide its field so that the list lands under a hurried mouse.
@@ -139,7 +152,7 @@ function fill(w, id) {
 // A new password is written down before the site gets it: whatever happens to the page, it is not lost.
 function make() {
   const c = S.pwCard, a = at;
-  if (!c || !c.pass || !a || gone(a.f) || a.f.origin !== a.origin) return;
+  if (!c || !c.pass || !a || c.key !== a.key || gone(a.f) || a.f.origin !== a.origin) return;
   // An entry of its own: put() could take a nameless one, an old router for example, for the same account.
   try { bag(a.t).made = { id: V.change(() => V.add({ origin: a.origin, pass: c.pass })), origin: a.origin, pass: c.pass }; } catch (e) { failed(); return; }
   a.f.send('pw:new', { origin: a.origin, pass: c.pass });
@@ -220,7 +233,7 @@ function decide(d) {
   if (!x || x.id !== d.id) return;
   if (d.act === 'save') {
     const user = str(d.user, 400).trim();
-    try { const r = V.put({ origin: x.origin, user, pass: x.pass, old: x.old }); C.toast(r.kind === 'changed' ? C.t('Password updated') : C.t('Password saved'), 'i-key', { label: C.t('Show all'), run: () => C.openPage('passwords') }); } catch (e) { failed(); return; }
+    try { const r = V.put({ origin: x.origin, user, pass: x.pass, old: x.old }); face(t, x.origin); C.toast(r.kind === 'changed' ? C.t('Password updated') : C.t('Password saved'), 'i-key', { label: C.t('Show all'), run: () => C.openPage('passwords') }); } catch (e) { failed(); return; }
   } else if (d.act === 'never') {
     V.neverAdd(x.origin);
     C.toast(C.t('Solby will not ask about passwords on {host}', { host: C.hostOf(x.origin) }), 'i-key', { label: C.t('Undo'), run: () => { V.neverRemove(x.origin); C.refreshPages(); } });
@@ -247,13 +260,15 @@ function formOf(t) {
   return list.find((x) => !x.f.parent && x.pass) || list.find((x) => x.pass) || list.find((x) => !x.f.parent) || list[0] || null;
 }
 
+let keysFor = null; // the very form the open list speaks of
 function openKeys() {
   const t = C.activeTab();
   if (!t || !t.pw) return;
   if (t.pw.left) { t.pw.left.state = 'ask'; t.pw.left.shown = C.now(); S.pop = null; later(t); C.broadcast(); return; }
   const f = formOf(t);
   if (!f) return;
-  C.openPop('keys', S.anchors.key, { host: C.hostOf(f.origin), items: V.find(f.origin + '/').slice(0, 50).map((x) => ({ id: x.id, user: x.user, host: x.exact ? '' : C.hostOf(x.origin) })) });
+  keysFor = f;
+  C.openPop('keys', S.anchors.key, { host: C.hostOf(f.origin), fake: doubted(f.origin), open: /^http:/.test(f.origin) && !/^(localhost|127\.)/.test(C.hostOf(f.origin)), items: V.find(f.origin + '/').slice(0, 50).map((x) => ({ id: x.id, user: x.user, host: x.exact ? '' : C.hostOf(x.origin) })) });
 }
 
 function fromCard(d) {
@@ -261,17 +276,24 @@ function fromCard(d) {
   const t = C.activeTab();
   if (d.act === 'keys') openKeys();
   else if (d.act === 'save' || d.act === 'never' || d.act === 'later') decide(d);
-  else if (d.act === 'peek') { const x = asking(t); if (x && x.id === d.id) C.overlay.webContents.send('pw-peek', { id: x.id, pass: x.pass }); }
+  else if (d.act === 'peek') peek(asking(t), d.id);
   else if (d.act === 'make') make();
   else if (d.act === 'again') { if (S.pwCard && at) { S.pwCard = Object.assign({}, S.pwCard, { pass: generate({ max: at.max }) }); C.broadcast(); } }
   else if (d.act === 'all') { S.pwCard = null; C.openPage('passwords'); }
   else if (d.act === 'pick') {
     const inPop = S.pop && S.pop.kind === 'keys';
     if (!inPop && C.now() - shown < CALM) return;
-    const w = inPop ? formOf(t) : at;
+    const w = inPop ? keysFor : at && S.pwCard && at.key === S.pwCard.key ? at : null;
     if (inPop) S.pop = null;
-    if (w) fill(w, Number(d.id)); else C.broadcast();
+    if (!w || !fill(w, Number(d.id))) C.broadcast();
   } else if (d.act === 'copy') copy(Number(d.id), 'pass').then((ok) => { if (ok) { C.closePop(); C.toast(C.t('Password copied. Solby will wipe it from the clipboard in a minute'), 'i-copy'); } });
+}
+
+// What the person has just typed shows at once; what Solby filled in shows only to its owner, as on the page of passwords.
+async function peek(x, id) {
+  if (!x || x.id !== id) return;
+  if (V.find(x.origin + '/').some((y) => V.secret(y.id) === x.pass) && !(await itsMe())) return;
+  C.overlay.webContents.send('pw-peek', { id: x.id, pass: x.pass });
 }
 
 // The right-click menu of a field.
@@ -285,7 +307,7 @@ function menuItems(t, wc, p) {
   if (!list.length && !secret) return [];
   const out = [];
   if (list.length) out.push({ label: C.t('Fill in a saved password'), submenu: list.map((x) => ({ label: x.user || C.t('No name'), sublabel: x.exact ? undefined : C.hostOf(x.origin), click: () => fill(w, x.id) })) });
-  if (secret && !t.private) out.push({ label: C.t('Make a strong password'), click: () => { at = Object.assign({ kind: 'new', rect: { x: p.x, y: p.y, w: 1, h: 1 }, text: '', filled: false, by: 'click', off: null, max: 0 }, w); S.pwCard = { pass: generate({ max: 0 }) }; make(); } });
+  if (secret && !t.private) out.push({ label: C.t('Make a strong password'), click: () => { at = Object.assign({ kind: 'new', rect: { x: p.x, y: p.y, w: 1, h: 1 }, text: '', filled: false, by: 'click', off: null, max: 0 }, w); S.pwCard = { key: w.key, pass: generate({ max: 0 }) }; make(); } });
   out.push({ label: C.t('All passwords'), click: () => C.openPage('passwords') }, { type: 'separator' });
   return out;
 }
@@ -294,7 +316,7 @@ function menuItems(t, wc, p) {
 let openUntil = 0;
 async function itsMe() {
   if (C.now() < openUntil) return true;
-  const r = await hello.ask(C.win, C.t('Solby wants to show your passwords'));
+  const r = await hello.ask(C.win, C.t('Solby wants to be sure it is you'));
   if (r === 'no') return false;
   if (r === 'ok') openUntil = C.now() + TRUST;
   return true; // 'none': no face, finger or PIN is set up. The person is signed in to Windows, and that has to be enough
@@ -324,10 +346,24 @@ async function wipeClip() {
 }
 
 // ---------- the page solby://passwords ----------
-function icons() {
-  const by = new Map();
-  for (const x of C.hist.by.values()) { if (!x.f) continue; const h = C.hostOf(x.u); if (h) by.set(h, x.f); }
-  return (host) => by.get(host) || by.get('www.' + host) || by.get(host.replace(/^www\./, '')) || null;
+// The page must not ask the sites for their icons: whoever runs the network would see all of the person's accounts in one burst.
+// So a small picture is kept in the sealed file, taken while the person is on the site anyway.
+const DRAW = (src) => `new Promise((done)=>{const i=new Image();i.onload=()=>{const c=document.createElement('canvas');c.width=c.height=32;c.getContext('2d').drawImage(i,0,0,32,32);done(c.toDataURL())};i.onerror=()=>done('');i.src=${JSON.stringify(src)}})`;
+async function face(t, origin) {
+  const f = t.favicon;
+  if (!f || t.private || V.icon(origin) || C.siteOf(t.url) !== C.siteOf(origin)) return;
+  try {
+    let src = f;
+    if (/^https?:/i.test(f)) {
+      const r = await C.ses.fetch(f, { signal: AbortSignal.timeout(8000) });
+      const b = Buffer.from(await r.arrayBuffer());
+      if (!r.ok || b.length > 300000) return;
+      src = 'data:' + (/^image\/[\w.+-]+/.exec(r.headers.get('content-type') || '') || ['image/x-icon'])[0] + ';base64,' + b.toString('base64');
+    }
+    if (!/^data:image\//i.test(src) || !C.overlay) return;
+    const png = await C.overlay.webContents.executeJavaScript(DRAW(src));
+    if (/^data:image\/png;base64,/.test(png) && png.length < 12000) { V.setIcon(origin, png); C.refreshPages(); }
+  } catch (e) { /* a letter will do */ }
 }
 
 async function pwList() {
@@ -335,10 +371,9 @@ async function pwList() {
   const weak = new Set(h.weak);
   const mates = new Map();
   h.reused.forEach((g) => g.forEach((id) => mates.set(id, g.length - 1)));
-  const icon = icons();
   return {
     state: V.state, save: on('savePass'), fill: on('fillPass'), hello: (await hello.available()) === 'yes', checked: C.settings.data.pwChecked || 0, never: V.nevers(),
-    items: V.list().map((x) => { const host = C.hostOf(x.origin); return { id: x.id, origin: x.origin, host, user: x.user, note: x.note || '', icon: icon(host), made: x.made, changed: x.changed, used: x.used, uses: x.uses, weak: weak.has(x.id), reused: mates.get(x.id) || 0, leaked: !!x.leaked }; })
+    items: V.list().map((x) => { const host = C.hostOf(x.origin); return { id: x.id, origin: x.origin, host, user: x.user, noted: !!x.note, icon: V.icon(x.origin), made: x.made, changed: x.changed, used: x.used, uses: x.uses, weak: weak.has(x.id), reused: mates.get(x.id) || 0, leaked: !!x.leaked }; })
   };
 }
 
@@ -432,7 +467,8 @@ async function pwCheck() {
 const PAGE = {
   ask: {
     pwList,
-    pwShow: async (_t, id) => ((await itsMe()) ? V.secret(Number(id)) : null),
+    // The note comes with the password: people keep recovery codes there.
+    pwShow: async (_t, id) => { const x = V.get(Number(id)); return x && (await itsMe()) ? { pass: V.secret(x.id), note: x.note || '' } : null; },
     pwCopy: (_t, d) => (d ? copy(Number(d.id), d.what === 'user' ? 'user' : 'pass') : false),
     pwSave: async (_t, d) => { const r = await pwSave(d); if (r.ok) C.refreshPages(); return r; },
     pwMake: (_t, d) => generate({ max: num(d && d.max) }),
@@ -489,7 +525,7 @@ function setupPasswords() {
   });
   hear('pw:name', (w, m) => { const user = str(m.user, 400).trim(); if (user) bag(w.t).name = { user, site: C.siteOf(w.origin), at: C.now() }; });
   hear('pw:submit', sent);
-  hear('pw:filled', (w, m) => { const u = bag(w.t).used; if (u && m.pass && u.origin === w.origin) V.touch(u.id); });
+  hear('pw:filled', (w, m) => { const u = bag(w.t).used; if (u && m.pass && u.origin === w.origin && !w.t.private) { V.touch(u.id); face(w.t, w.origin); } }); // private tabs leave no date behind
 
   powerMonitor.on('lock-screen', lock);
   powerMonitor.on('suspend', lock);
@@ -504,5 +540,5 @@ function settle() {
 
 Object.assign(C, {
   setupPasswords, pwKey: keyInfo, pwSaveCard: saveCard, pwDismiss: () => dismiss(), pwFold: () => { const x = asking(C.activeTab()); if (x) { x.state = 'folded'; C.focusPage(); C.broadcast(); } },
-  pwSettle: () => setTimeout(settle, 180), pwFromCard: fromCard, pwMenu: menuItems, pwPage: PAGE, pwStrength: strength
+  pwSettle: () => setTimeout(settle, 180), pwSeen: () => { shown = C.now(); }, pwFromCard: fromCard, pwMenu: menuItems, pwPage: PAGE, pwStrength: strength
 });

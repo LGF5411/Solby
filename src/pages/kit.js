@@ -19,6 +19,14 @@
       document.querySelectorAll('[data-t-label]').forEach((el) => { el.title = L.t(el.dataset.tLabel); el.setAttribute('aria-label', el.title); });
       if (document.body.dataset.title) document.title = L.t(document.body.dataset.title);
     },
+    // A site without a picture gets its first letter on a colour of its own.
+    letter(name, host) {
+      const HUE = [12, 32, 88, 152, 188, 214, 248, 286, 326, 348];
+      let h = 0;
+      for (const c of host) h = (h * 31 + c.charCodeAt(0)) % 9973;
+      const hue = HUE[h % HUE.length];
+      return '<span class="letter" style="background:linear-gradient(180deg,hsl(' + hue + ' 74% 95%),hsl(' + hue + ' 66% 88%));color:hsl(' + hue + ' 58% 30%)">' + esc((name || host).trim().charAt(0).toUpperCase()) + '</span>';
+    },
     fav: (f, alt) => (f ? '<img src="' + esc(f) + '" alt="" loading="lazy">' : icon(alt || 'i-globe', 17)),
     host: (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return ''; } }
   };

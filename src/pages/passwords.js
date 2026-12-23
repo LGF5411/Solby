@@ -6,7 +6,8 @@
   const SHOWN = 30000; // how long a password stays in sight
   let S = null; // what the main process says
   let q = '', only = false, room = 200, open = '', edit = ''; // edit: the id of an entry, or 'new'
-  let shown = { id: '', pass: '', timer: null };
+  let shown = { id: '', pass: '', note: '', timer: null };
+  let held = ''; // the note of the entry in the form
   let busy = '', said = '', saidTimer = null, wait = null;
   let brought = null, checked = '', saved = false, sure = false, from = '';
 
@@ -67,7 +68,7 @@
   const field = (name, label, value, more) => '<div class="fact"><label class="k" for="f-' + name + '">' + esc(label) + '</label>' + (name === 'note' ? '<textarea class="txt v" id="f-note" name="note" rows="2">' + esc(value) + '</textarea>' : '<input class="txt v" id="f-' + name + '" name="' + name + '" value="' + esc(value) + '" autocomplete="off" spellcheck="false" aria-describedby="why"' + (more || '>')) + '</div>';
   const form = (x) => '<form class="deep" data-id="' + esc(x.id) + '">' + field('url', t('Site'), x.origin ? plain(x.origin) : '', ' placeholder="example.com">') + field('user', t('Name or e-mail'), x.user) +
     field('pass', t('Password'), '', ' type="password"' + (x.origin ? ' placeholder="' + esc(t('Stays as it was')) + '"' : '') + '>' + act('peek', x.id, 'i-eye', t('Show the password'))) +
-    '<div class="fact"><span class="k"></span>' + btn('make', t('Make a strong password'), 'btn', x.id) + '</div>' + field('note', t('Note'), x.note) +
+    '<div class="fact"><span class="k"></span>' + btn('make', t('Make a strong password'), 'btn', x.id) + '</div>' + field('note', t('Note'), held) +
     '<p class="why" id="why" role="alert"></p><div class="fact"><span class="k"></span><button class="pbtn"' + waits('save') + '>' + esc(t('Save')) + '</button>' + btn('cancel', t('Cancel'), 'btn bare') + '</div></form>';
 
   const fact = (name, value, more) => '<div class="fact"><span class="k">' + esc(name) + '</span>' + value + (more || '') + '</div>';
@@ -77,14 +78,14 @@
     const pass = seen ? '<span class="v pw"></span>' : val(said === 'pass' + x.id ? t('Copied for a minute') : '••••••••••');
     return '<div class="deep">' + fact(t('Name or e-mail'), val(x.user || t('No name')), x.user ? act('user', x.id, said === 'user' + x.id ? 'i-check' : 'i-copy', t('Copy the name')) : '') +
       fact(t('Password'), pass, act('show', x.id, seen ? 'i-eyeoff' : 'i-eye', seen ? t('Hide the password') : t('Show the password')) + act('pass', x.id, said === 'pass' + x.id ? 'i-check' : 'i-copy', t('Copy the password'))) +
-      fact(t('Site'), val(plain(x.origin)), act('site', x.id, 'i-ext', t('Open the site'))) + (x.note ? fact(t('Note'), val(x.note)) : '') +
+      fact(t('Site'), val(plain(x.origin)), act('site', x.id, 'i-ext', t('Open the site'))) + (x.noted ? fact(t('Note'), seen ? '<span class="v nt"></span>' : val('••••••••••')) : '') +
       (w ? '<p class="why">' + esc(w === 'leaked' ? t('This password is in known leaks. Change it on the site, and Solby will offer to remember the new one.') : w === 'reused' ? t('{n} the same password. If one leaks, all of them open.', { n: n(x.reused, 'more account has') }) : t('This password is easy to guess. Change it on the site, and Solby will offer to remember the new one.')) + '</p>' : '') +
-      '<div class="fact"><span class="v when">' + esc(t('Changed {when}', { when: day(x.changed || x.made) }) + (x.used ? ', ' + t('last used {when}', { when: day(x.used) }) : '')) + '</span>' + btn('edit', t('Edit'), 'btn', x.id) + btn('remove', t('Remove'), 'btn bare', x.id) + '</div></div>';
+      '<div class="fact"><span class="v when">' + esc(t('Changed {when}', { when: day(x.changed || x.made) }) + (x.used ? ', ' + t('last used {when}', { when: day(x.used) }) : '')) + '</span>' + btn('edit', t('Edit'), 'btn', x.id) + btn('remove', t('Delete'), 'btn bare', x.id) + '</div></div>';
   }
   function row(x, again) {
     const on = open === x.id, w = worst(x), copied = said === 'pass' + x.id && !on;
     const mark = copied ? t('Password copied') : on || only ? '' : w === 'leaked' ? t('Leaked') : w === 'reused' ? t('Repeated') : w === 'weak' ? t('Weak') : '';
-    return '<div class="item acc' + (on ? ' on' : again ? ' again' : '') + '" data-id="' + esc(x.id) + '">' + Kit.fav(x.icon) + '<button class="go" data-do="open" data-id="' + esc(x.id) + '" aria-expanded="' + on + '" title="' + esc(plain(x.origin) + (x.user ? '\n' + x.user : '')) + '"' + (again ? ' aria-label="' + esc([x.host, x.user || t('No name'), mark].filter(Boolean).join(', ')) + '"' : '') + '><span class="cut">' + esc(x.host.replace(/^www\./, '')) + '</span>' + (on ? '' : '<span class="cut' + (x.user ? '' : ' host') + '">' + esc(x.user || t('No name')) + '</span>') + (mark ? '<span class="mark' + (w === 'leaked' && !copied ? ' bad' : '') + '">' + esc(mark) + '</span>' : '') + '</button>' +
+    return '<div class="item acc' + (on ? ' on' : again ? ' again' : '') + '" data-id="' + esc(x.id) + '">' + (x.icon ? Kit.fav(x.icon) : /[a-z]/i.test(x.host) ? Kit.letter(x.host.replace(/^www\./, ''), x.host.replace(/^www\./, '')) : icon('i-globe', 17)) + '<button class="go" data-do="open" data-id="' + esc(x.id) + '" aria-expanded="' + on + '" title="' + esc(plain(x.origin) + (x.user ? '\n' + x.user : '')) + '"' + (again ? ' aria-label="' + esc([x.host, x.user || t('No name'), mark].filter(Boolean).join(', ')) + '"' : '') + '><span class="cut">' + esc(x.host.replace(/^www\./, '')) + '</span>' + (on ? '' : '<span class="cut' + (x.user ? '' : ' host') + '">' + esc(x.user || t('No name')) + '</span>') + (mark ? '<span class="mark' + (w === 'leaked' && !copied ? ' bad' : '') + '">' + esc(mark) + '</span>' : '') + '</button>' +
       (on ? '' : act('pass', x.id, copied ? 'i-check' : 'i-copy', t('Copy the password'))) + '<span class="turn">' + icon('i-chevd', 14) + '</span></div>' + (on ? (edit === x.id ? form(x) : panel(x)) : '');
   }
   // The site is named once for all its accounts, and again below an open one.
@@ -92,7 +93,7 @@
 
   function found() {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-    return S.items.filter((x) => x.id === edit || ((!only || worst(x)) && words.every((w) => (x.host + ' ' + x.user + ' ' + x.note).toLowerCase().includes(w))));
+    return S.items.filter((x) => x.id === edit || ((!only || worst(x)) && words.every((w) => (x.host + ' ' + x.user).toLowerCase().includes(w))));
   }
   function list() {
     if (!S.items.length) {
@@ -113,7 +114,7 @@
     if (S.state === 'off') html = card(set(icon('i-alert', 18), text(t('Passwords can’t be saved here'), t('Solby keeps passwords only encrypted, and this computer gives it no protected place for the key.'))));
     if (S.state === 'lost') html = card(set(icon('i-alert', 18), text(t('The saved passwords can’t be opened on this computer'), t('They were locked under another Windows account, or the Solby folder came from another computer. The file is kept as it is, and new passwords can be saved. To get the old ones back, save them to a file there and bring it here.'))));
     if (brought) {
-      const b = brought, sum = [t('Added: {n}', { n: b.added }), b.changed && t('updated: {n}', { n: b.changed }), b.same && t('already here: {n}', { n: b.same }), b.skipped && t('skipped, without a site or a password: {n}', { n: b.skipped })].filter(Boolean).join(', ');
+      const b = brought, sum = [t('Added: {n}', { n: b.added }), b.changed && t('updated: {n}', { n: b.changed }), b.same && t('already here: {n}', { n: b.same }), b.skipped && t('skipped (no site or password): {n}', { n: b.skipped })].filter(Boolean).join(', ');
       html += card(set(icon(b.gone === false ? 'i-alert' : 'i-check', 18), text(sum, b.gone ? t('The file is deleted.') : b.gone === false ? t('The file could not be deleted. Delete it by hand: {file}', { file: b.file }) : b.only ? t('Only in the file: {n}. These are passwords of phone apps or Wi-Fi, or keys of one-time codes, and Solby does not keep them. Anyone can open “{file}”, so put it in a safe place.', { n: b.only, file: b.file }) : t('Anyone who opens “{file}” can read all of them. Solby has no more need for it.', { file: b.file })) +
         (b.gone === undefined ? (b.only ? acts(btn('leave', t('Keep'), 'pbtn'), btn('drop', t('Delete the file'))) : acts(btn('drop', t('Delete the file'), 'pbtn'), btn('leave', t('Keep')))) : btn('leave', t('Done')))));
     }
@@ -129,7 +130,7 @@
       '<p class="foot">' + esc(t('The passwords stay on this computer. Only the first 5 characters of each one’s fingerprint go to haveibeenpwned.com, the list of known leaks.')) + '</p>' : '') +
       card(set(text(t('Bring from another browser'), t('Chrome, Edge, Opera, Yandex, Firefox or a password manager.')), btn('bring', t('Bring over'))),
         count ? set(text(t('Save to a file'), saved ? t('Saved. Delete the file as soon as you no longer need it.') : t('For another browser. The file is not protected: anyone who opens it can read all your passwords.')), btn('export', t('Save…'))) : '') +
-      card(set(text(t('Never offered here'), S.never.length ? '' : t('Sites where you answered “Never here” will be listed here.'))) + (S.never.length ? '<div class="chips">' + S.never.map((x) => '<span class="chipx"><span class="cut">' + esc(plain(x)) + '</span><button data-do="never" data-id="' + esc(x) + '" aria-label="' + esc(t('Remove')) + ' ' + esc(plain(x)) + '">' + icon('i-x', 12) + '</button></span>').join('') + '</div>' : '')) +
+      card(set(text(t('Sites where saving is not offered'), S.never.length ? '' : t('Sites where you answered “Never here” will be listed here.'))) + (S.never.length ? '<div class="chips">' + S.never.map((x) => '<span class="chipx"><span class="cut">' + esc(plain(x)) + '</span><button data-do="never" data-id="' + esc(x) + '" aria-label="' + esc(t('Remove')) + ' ' + esc(plain(x)) + '">' + icon('i-x', 12) + '</button></span>').join('') + '</div>' : '')) +
       (count || S.state === 'lost' ? card(set(text(t('Forget all passwords'), sure ? t('This can’t be undone. Will be erased: {n}.', { n: count ? n(count, 'password') : t('the file that can’t be opened') }) : ''), sure ? acts(btn('wipe', t('Forget everything'), 'pbtn'), btn('calm', t('Cancel'))) : btn('forget', t('Forget…')))) : '') +
       '<p class="foot">' + esc(t('Passwords are kept encrypted on this computer. Solby has no server to send them to.') + (S.hello ? ' ' + t('Before showing or copying one, Windows asks who is there.') : '')) + '</p>';
   }
@@ -163,17 +164,19 @@
     $('tools').hidden = v !== 'list' || !S.items.length;
     put('note', note());
     put('line', bad ? '<button class="set" data-do="only" aria-pressed="' + only + '">' + icon('i-alert', 18) + '<span class="txtcol">' + esc(t('Worth changing: {what}', { what: bad })) + '</span><b>' + esc(only ? t('Show all') : t('Show')) + '</b></button>' : '');
-    put('form', v === 'list' && edit === 'new' ? card(form({ id: 'new', user: '', note: '' })) : '');
+    put('form', v === 'list' && edit === 'new' ? card(form({ id: 'new', user: '' })) : '');
     put('body', S.state === 'off' ? '' : v === 'list' ? list() : v === 'bring' ? bring() : settings());
     const el = $('body').querySelector('.pw');
     if (el && !el.firstChild) spell(el, shown.pass);
+    const nt = $('body').querySelector('.nt');
+    if (nt && !nt.firstChild) nt.textContent = shown.note;
   }
   function focus(what, id) { const el = [...$('main').querySelectorAll('[data-do=' + what + ']')].find((x) => !id || x.dataset.id === id); if (el) el.focus(); return !!el; }
 
   // ---------- show, copy ----------
   function hide() {
     clearTimeout(shown.timer);
-    shown = { id: '', pass: '', timer: null };
+    shown = { id: '', pass: '', note: '', timer: null };
     document.querySelectorAll('[name=pass]').forEach((x) => mask(x, true));
     draw();
   }
@@ -189,10 +192,10 @@
   }
   async function show(id) {
     if (shown.id === id) return hide();
-    const pass = await hold('show' + id, () => ask('pwShow', id));
-    if (typeof pass !== 'string' || open !== id || edit === id || document.hidden) return undefined;
+    const got = await hold('show' + id, () => ask('pwShow', id));
+    if (!got || open !== id || edit === id || document.hidden) return undefined;
     clearTimeout(shown.timer);
-    shown = { id, pass, timer: setTimeout(hide, SHOWN) };
+    shown = { id, pass: got.pass, note: got.note, timer: setTimeout(hide, SHOWN) };
     return draw();
   }
   function tell(key, words) {
@@ -212,12 +215,21 @@
     edit = '';
     open = open === id ? '' : id;
     draw();
+    sight();
   }
-  function begin(id) {
+  // What has just opened near the lower edge comes into view.
+  function sight() { const el = $('body').querySelector('.deep'); if (el) el.scrollIntoView({ block: 'nearest' }); }
+  // The note is not in the list: it may hold recovery codes, so Windows asks who is there before it comes.
+  async function begin(id) {
+    const x0 = id === 'new' ? null : get(id);
+    let note = shown.id === id ? shown.note : '';
+    if (x0 && x0.noted && !note) { const got = await hold('edit' + id, () => ask('pwShow', id)); if (!got || !get(id)) return; note = got.note; }
     if (shown.id) hide();
+    held = note;
     edit = id;
     if (id !== 'new') open = id;
     draw();
+    sight();
     const x = $(id === 'new' ? 'f-url' : 'f-user');
     if (x) { x.focus(); x.select(); }
   }
@@ -237,7 +249,7 @@
     if (r === undefined || edit !== id) return;
     if (r && r.ok) {
       edit = '';
-      open = r.id;
+      open = String(r.id);
       if (id === 'new') q = $('q').value = '';
       await load();
       reach(open);
@@ -278,7 +290,7 @@
     never: (x) => { send('pwNeverRemove', x); S.never = S.never.filter((y) => y !== x); draw(); if (!focus('never')) focus('forget'); },
     from: (k) => { from = k; brought = brought || null; draw(); },
     addr: async (url) => { try { await navigator.clipboard.writeText(url); tell('addr' + url, t('Address copied')); } catch (e) { /* it can still be selected by hand */ } },
-    import: async () => { const r = await hold('import', () => ask('pwImport')); if (!r) return; brought = r.error ? false : r; await load(); if (brought) { go(''); focus('drop'); } },
+    import: async () => { const r = await hold('import', () => ask('pwImport')); if (!r) return; brought = r.error ? false : r; await load(); if (brought) { go(''); focus(brought.only ? 'leave' : 'drop'); } },
     drop: async () => { brought.gone = (await hold('drop', () => ask('pwImportDone', true))) === true; draw(); focus('leave'); },
     leave: () => { if (brought.gone === undefined) ask('pwImportDone', false); brought = null; draw(); $('way').focus(); },
     check: async () => { checked = t('Checking…'); const r = await hold('check', () => ask('pwCheck')); await load(); checked = !r ? t('No connection. Try again later.') : troubles() ? '' : t('All is well: nothing leaked, repeated or weak.'); draw(); say(checked || t('Worth changing: {what}', { what: troubles() })); },
@@ -336,6 +348,7 @@
   async function load() {
     const d = await ask('pwList');
     if (!d) return;
+    d.items.forEach((x) => { x.id = String(x.id); }); // the page keeps ids in data-id, and those are text
     const key = new Map(d.items.map((x) => [x.id, order(x.host.replace(/^www\./, ''))]));
     d.items.sort((a, b) => key.get(a.id).localeCompare(key.get(b.id)) || a.user.localeCompare(b.user));
     S = d;

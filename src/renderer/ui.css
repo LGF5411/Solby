@@ -263,6 +263,8 @@ select option{background:var(--palbg);color:var(--ink)}
 .fld .txt{margin-top:4px;font-size:var(--t-body);color:var(--ink)}
 .ib.sm{width:32px;height:32px;border-radius:9px;color:var(--sub)}
 .pwline{display:flex;align-items:center;gap:6px;padding-right:2px}
+.txt::placeholder,.findbox input::placeholder{color:var(--sub);opacity:1}
+[data-v^="pick:"]{padding-top:6px;padding-bottom:6px}[data-v^="pick:"] :is(.cut,.t1):not(small){white-space:normal;overflow-wrap:anywhere}
 .secret{font-family:ui-monospace,'Cascadia Mono',Consolas,Menlo,monospace;letter-spacing:0;user-select:text}
 .chip.ask{background:var(--btn);color:var(--btnink)}
 .who{display:flex;align-items:center;gap:12px;padding:9px 11px 11px}

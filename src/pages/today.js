@@ -104,13 +104,6 @@
   window.addEventListener('resize', () => { stars(); sky(); });
 
   // ---------- sites ----------
-  const HUE = [12, 32, 88, 152, 188, 214, 248, 286, 326, 348];
-  function letter(name, host) {
-    let h = 0;
-    for (const c of host) h = (h * 31 + c.charCodeAt(0)) % 9973;
-    const hue = HUE[h % HUE.length];
-    return '<span class="letter" style="background:linear-gradient(180deg,hsl(' + hue + ' 74% 95%),hsl(' + hue + ' 66% 88%));color:hsl(' + hue + ' 58% 30%)">' + esc((name || host).trim().charAt(0).toUpperCase()) + '</span>';
-  }
   function tiles(d) {
     const favs = d.favs.map((f) => ({ url: f.u, title: f.t, host: f.host, favicon: f.f }));
     const have = new Set(favs.map((f) => f.host));
@@ -118,7 +111,7 @@
     // Suggested sites only fill the first row.
     while (list.length > 5 && list[list.length - 1].starter) list = list.slice(0, -1);
     $('tiles').innerHTML = list.map((x, i) => '<div class="tile" style="animation-delay:' + (i * 0.025).toFixed(3) + 's"><button class="open" data-url="' + esc(x.url) + '" title="' + esc(x.title + '\n' + x.host) + '">' +
-      '<span class="circ">' + (x.favicon ? '<img alt="" src="' + esc(x.favicon) + '" data-host="' + esc(x.host) + '" data-title="' + esc(x.title) + '">' : letter(x.title, x.host)) + '</span><span class="name cut">' + esc(x.title) + '</span></button>' +
+      '<span class="circ">' + (x.favicon ? '<img alt="" src="' + esc(x.favicon) + '" data-host="' + esc(x.host) + '" data-title="' + esc(x.title) + '">' : Kit.letter(x.title, x.host)) + '</span><span class="name cut">' + esc(x.title) + '</span></button>' +
       (x.origin ? '<button class="rm" data-origin="' + esc(x.origin) + '" aria-label="' + esc(t('Remove')) + ' ' + esc(x.title) + '" title="' + esc(t('Remove')) + '">' + icon('i-x', 12) + '</button>' : '') + '</div>').join('');
   }
 
@@ -194,7 +187,7 @@
     e.preventDefault();
     send('focus', e.key);
   });
-  document.addEventListener('error', (e) => { const img = e.target; if (img && img.tagName === 'IMG' && img.closest('.circ')) img.outerHTML = letter(img.dataset.title, img.dataset.host || ''); }, true);
+  document.addEventListener('error', (e) => { const img = e.target; if (img && img.tagName === 'IMG' && img.closest('.circ')) img.outerHTML = Kit.letter(img.dataset.title, img.dataset.host || ''); }, true);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
   Kit.onRefresh(load);
   load();

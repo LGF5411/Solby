@@ -80,6 +80,9 @@ const drop = (f) => patient(() => fs.rmSync(f, { force: true }));
 
 /* ---------- the store ---------- */
 
+const PICTURE = /^data:image\/png;base64,[A-Za-z0-9+/=]{20,16000}$/;
+const hostOf = (origin) => { try { return new URL(origin).hostname; } catch (e) { return ''; } };
+
 // entry: { id, origin, user, pass, note, made, changed, used, uses, leaked, guess }
 // guess: it was imported, so `changed` is only the day it came here. Entries are never altered, only replaced: see change().
 class Vault {
@@ -96,6 +99,7 @@ class Vault {
   clear() {
     this.items = new Map();
     this.nope = new Map(); // door → origin where the person said "never here"
+    this.faces = new Map(); // host → small picture of the site (data:), so that nobody has to be asked for it
     this.odd = []; // rows this version cannot read: written back as they are, not thrown away
     this.next = 0;
     this.by = null;
@@ -138,12 +142,14 @@ class Vault {
       this.items.set(id, row);
     }
     this.odd = odd;
+    for (const [h, pic] of Object.entries(d.faces && typeof d.faces === 'object' ? d.faces : {})) if (PICTURE.test(pic)) this.faces.set(h, pic);
     for (const o of Array.isArray(d.never) ? d.never : []) { const p = spot(originOf(o)); if (p) this.nope.set(door(p), p.origin); }
   }
 
   save() {
     if (this.state === 'off') throw fault('off');
-    const text = JSON.stringify({ next: this.next, items: [...this.items.values(), ...this.odd], never: [...this.nope.values()] });
+    const hosts = new Set([...this.items.values()].map((x) => new URL(x.origin).hostname));
+    const text = JSON.stringify({ next: this.next, items: [...this.items.values(), ...this.odd], never: [...this.nope.values()], faces: Object.fromEntries([...this.faces].filter(([h]) => hosts.has(h))) });
     let line;
     try {
       const sealed = this.seal.lock(text);
@@ -179,7 +185,7 @@ class Vault {
   change(work) {
     if (this.state !== 'ready') this.load(); // the trouble may be over by now
     if (this.state === 'off') throw fault('off');
-    const was = { items: new Map(this.items), nope: new Map(this.nope), next: this.next };
+    const was = { items: new Map(this.items), nope: new Map(this.nope), faces: new Map(this.faces), next: this.next };
     try {
       const r = work();
       if (r) this.save();
@@ -338,6 +344,14 @@ class Vault {
         return true;
       });
     } catch (e) { return false; }
+  }
+
+  icon(origin) { const h = hostOf(origin); return this.faces.get(h) || this.faces.get(h.startsWith('www.') ? h.slice(4) : 'www.' + h) || null; }
+  // Never throws either: a missing picture is not worth a message.
+  setIcon(origin, pic) {
+    const h = hostOf(origin);
+    if (!h || !PICTURE.test(pic)) return false;
+    try { return this.change(() => { this.faces.set(h, pic); return true; }); } catch (e) { return false; }
   }
 
   never(origin) { const p = spot(originOf(origin)); return !!p && this.nope.has(door(p)); }

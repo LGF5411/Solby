@@ -142,6 +142,20 @@ module.exports = async ({ C, S, base, step, ok, until, shell, over, page, wait }
     ok(await until(() => C.activeTab().url.startsWith('solby://passwords') && !C.activeTab().loading), 'the page of passwords opens');
     ok(await until(() => page('document.body.innerText').then((x) => x.includes('anna@example.com') && x.includes('boris@example.com'))), 'and lists them');
     ok(!(await page('document.documentElement.outerHTML')).includes('Narva-88-river'), 'without the passwords in it');
+    const tap = (sel) => page('(()=>{const el=document.querySelector(' + JSON.stringify(sel) + ');el.click();return 1})()');
+    await tap('.acc .go');
+    ok(await until(() => page('!!document.querySelector(".deep [data-do=show]")')), 'a press opens an account');
+    await tap('.deep [data-do=show]');
+    ok(await until(() => page('document.querySelector(".deep").innerText').then((x) => x.includes('Narva-88-river'))), 'the eye shows its password');
+    await tap('.deep [data-do=edit]');
+    ok(await until(() => page('!!document.querySelector("form.deep")')), 'it can be changed');
+    await page('(()=>{const f=document.querySelector("form.deep");f.elements.note.value="winter";f.requestSubmit();return 1})()');
+    ok(await until(() => V().list().some((x) => x.note === 'winter')) && V().list().length === 2, 'and the change is saved');
+    await until(() => page('!!document.querySelector(".deep [data-do=remove]")'));
+    await tap('.deep [data-do=remove]');
+    ok(await until(() => V().list().length === 1 && S.toastRun), 'it can be deleted');
+    S.toastRun();
+    ok(await until(() => V().list().length === 2 && page('document.querySelectorAll(".acc").length').then((n) => n === 2)), 'and taken back');
   });
 
   await step('p11-place', async () => {
@@ -232,4 +246,59 @@ module.exports = async ({ C, S, base, step, ok, until, shell, over, page, wait }
     ok(r.leaked === 1 && V().get(id).leaked && asked.every((u) => /\/range\/[0-9A-F]{5}$/.test(u)), 'a leaked password is found, only five signs of its fingerprint are sent', [r, asked]);
     C.pwFetch = null;
   }, 0);
+
+  const named = (h) => base.replace('localhost', h + '.solby-test.com');
+  await step('p16-neighbours', async () => {
+    V().put({ origin: named('www'), user: 'nora@example.com', pass: 'Kihnu-31-boat' });
+    const t = C.addTab({ url: named('game') + '/login' });
+    ok(await until(() => !t.loading && t.title === 'Login'), 'a neighbour address opens', [t.url, t.title, t.error]);
+    await page('document.getElementById("u").focus()', t);
+    await wait(700);
+    ok(!S.pwCard, 'a page that takes the caret by itself does not bring up accounts of another address');
+    await click('#u', t);
+    ok(await until(() => S.pwCard && S.pwCard.items.length === 1 && S.pwCard.items[0].host === 'www.solby-test.com'), 'after a click they are there, with their address', S.pwCard);
+    C.closeTab(t.id, true);
+  }, 300);
+
+  await step('p17-same-form', async () => {
+    const t = C.addTab({ url: named('game') + '/' });
+    await until(() => !t.loading && t.title === 'Tallinn winter notes');
+    await page('new Promise((r)=>{const f=document.createElement("iframe");f.id="f";f.style.cssText="width:420px;height:420px";f.src="' + named('www') + '/login";f.onload=()=>r(1);document.body.prepend(f)})', t);
+    ok(await until(() => shell('!document.getElementById("key").hidden')), 'the key speaks of the form in the frame');
+    await shell('document.getElementById("key").click()');
+    ok(await until(() => S.pop && S.pop.kind === 'keys' && S.pop.data.host === 'www.solby-test.com'), 'and names it', S.pop && S.pop.data);
+    await page('document.body.insertAdjacentHTML("afterbegin","<form><input id=tu type=email autocomplete=username><input id=tp type=password><button>Sign in</button></form>");1', t);
+    await wait(900);
+    await press('pick:');
+    const f = t.view.webContents.mainFrame.frames[0];
+    ok(await until(() => f.executeJavaScript('document.getElementById("p").value').then((x) => x === 'Kihnu-31-boat')) && (await page('document.getElementById("tp").value', t)) === '', 'a form that the page adds meanwhile gets nothing');
+    C.closeTab(t.id, true);
+  }, 300);
+
+  await step('p18-frame-save', async () => {
+    const t = await open('/framed', 'Framed');
+    const f = () => t.view.webContents.mainFrame.frames[0];
+    for (const [id, text] of [['u', 'ivan@example.com'], ['p', 'Muhu-44-wind']]) {
+      await f().executeJavaScript('document.getElementById("' + id + '").focus()');
+      t.view.webContents.focus();
+      for (const c of text) t.view.webContents.sendInputEvent({ type: 'char', keyCode: c });
+      await until(() => f().executeJavaScript('document.getElementById("' + id + '").value').then((x) => x === text));
+    }
+    for (const type of ['keyDown', 'char', 'keyUp']) t.view.webContents.sendInputEvent({ type, keyCode: 'Return' });
+    ok(await until(() => f().executeJavaScript('document.title').then((x) => x === 'Welcome')), 'a sign-in inside a frame goes through');
+    ok(await until(() => kind() === 'pwsave'), 'and is asked about like any other', kind());
+    await press('later');
+    C.closeTab(t.id, true);
+  }, 300);
+
+  await step('p19-roof', async () => {
+    const t = await open('/', 'Tallinn winter notes');
+    await page('document.body.insertAdjacentHTML("afterbegin","<form><input id=big type=password autocomplete=new-password style=\\"position:fixed;left:200px;top:46px;width:500px;height:"+(innerHeight-60)+"px\\"></form>");1', t);
+    await wait(500);
+    await click('#big', t);
+    ok(await until(() => S.pwCard && S.overlayOn), 'a huge field gets its card');
+    await wait(300);
+    ok(C.overlay.getBounds().y + 5 >= t.view.getBounds().y, 'which never climbs over the address bar', [C.overlay.getBounds(), t.view.getBounds()]);
+    C.closeTab(t.id, true);
+  }, 300);
 };

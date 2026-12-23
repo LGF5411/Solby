@@ -103,7 +103,7 @@ body.app{height:100vh;overflow:hidden;background:var(--under);display:grid;grid-
 .side a[aria-current=page]{background:var(--btn);color:var(--btnink)}
 .side a .ic{color:var(--pgsub)}.side a[aria-current=page] .ic{color:inherit}
 .side .gap{height:12px;flex:none}
-.main{overflow-y:auto;padding:26px 32px 60px;scrollbar-width:thin}
+.main{overflow-y:auto;padding:26px 32px 60px;scrollbar-width:thin;scrollbar-gutter:stable}
 .main>section{max-width:680px;margin:0 auto}
 .main h2{margin:0 0 16px;font-size:28px;line-height:1.15;font-weight:650;letter-spacing:-.03em}
 .main .intro{margin:-8px 0 20px;max-width:58ch;color:var(--pgsub)}
@@ -192,7 +192,8 @@ textarea.txt{height:auto;padding:7px 12px;font:inherit;letter-spacing:inherit;co
 #line .set{min-height:40px;margin-bottom:10px;border-radius:12px}#line .set[aria-pressed=true]{background:var(--pghover)}
 .acc,.deep{--col:min(210px,26vw)}
 .acc .go{gap:14px}.acc .go .cut:first-child{flex:0 0 var(--col)}.acc.on .go .cut:first-child{flex:1;font-weight:600}
-.item.again::before{content:none}.again>img,.again>.ic,.again .cut:first-child{visibility:hidden}
+.item.again::before{content:none}.again>img,.again>.ic,.again>.letter,.again .cut:first-child{visibility:hidden}
+.item>.letter{flex:none;width:18px;height:18px;margin-right:-1px;border-radius:5px;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;line-height:1}
 .mark{flex:none;font-size:13px;color:var(--pgsub)}.mark.bad{font-weight:600;color:var(--warn)}
 .turn{flex:none;width:24px;display:flex;justify-content:center;color:var(--pgsub);transition:transform .2s var(--spring)}.on .turn{transform:rotate(180deg)}
 .deep{padding:0 8px 14px 46px}.card>.deep:first-child{padding:14px 8px 14px 16px}
@@ -210,3 +211,5 @@ form .why{margin-left:calc(var(--col) + 14px)}h3 .why,.fact .when{font-size:13px
 .empty p{max-width:46ch;margin:14px auto 20px}.empty .btn{margin-left:8px;color:var(--pgink)}
 .bring{padding:16px}.bring ol{margin:16px 0;padding-left:22px}.bring li{padding:4px 0 4px 6px}.bring li::marker{color:var(--pgsub)}
 .addr{display:flex;align-items:center;gap:4px}.addr code{font:14px 'Cascadia Mono',Consolas,'DejaVu Sans Mono',monospace;user-select:all;overflow-wrap:anywhere}
+/* A laptop of 1366x768: the whole list of pages fits without a scrollbar. */
+@media (max-height:660px){.side{padding-top:16px;padding-bottom:10px}.side h1{margin-bottom:10px}.side a{min-height:33px}.side .gap{height:8px}}
