@@ -6,3 +6,6 @@ release/
 .DS_Store
 Thumbs.db
 build/icon-preview.png
+out/
+cinema/bin/
+cinema/obj/

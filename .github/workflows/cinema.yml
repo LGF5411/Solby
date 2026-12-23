@@ -1,0 +1,34 @@
+# Tries the film window (cinema/) on a real Windows whenever it changes.
+name: Cinema
+
+on:
+  push:
+    paths: ['cinema/**', 'scripts/try-cinema.js', '.github/workflows/cinema.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  try:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: dotnet build cinema/Cinema.csproj -c Release -o out/cinema
+        env:
+          DOTNET_CLI_TELEMETRY_OPTOUT: 1
+      - run: npx electron scripts/try-cinema.js out/cinema shots
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: Cinema pictures
+          path: shots/*.png
+          if-no-files-found: ignore
+          retention-days: 7
