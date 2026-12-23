@@ -1,0 +1,11 @@
+<!doctype html><meta charset="utf-8"><title>Steam-like</title>
+<!-- Nothing but hashed class names: no type=email, no names, no autocomplete, no labels for screen readers. -->
+<style>._2v60tM input{padding:8px;width:260px}._2v60tM div{margin:6px 0}.search{float:right}</style>
+<div class="search"><form action="/done"><input type="text" class="default" name="term" placeholder="search the store"></form></div>
+<div class="_2v60tM"><form class="_2y64p4">
+  <div class="_3BkiHun"><div class="_2ZTsPuh">Sign in with account name</div><input type="text" class="_2GBWeup5cttgbTw8FM3tfx" id="u" value=""></div>
+  <div class="_3BkiHun"><div class="_2ZTsPuh">Password</div><input type="password" class="_2GBWeup5cttgbTw8FM3tfx" id="p" value=""></div>
+  <div class="_1OI1eB"><div class="_3nzFvL" tabindex="0" id="tick">&#10003;</div><div>Remember me</div></div>
+  <button type="submit" class="DjSvCZoKKfoNSmarsEcTS" id="go">Sign in</button>
+</form></div>
+<script>document.querySelector('._2y64p4').addEventListener('submit', async (e) => { e.preventDefault(); await fetch('/api', { method: 'POST', body: '{}' }); document.querySelector('._2v60tM').innerHTML = '<div>Confirm on your phone</div>'; });</script>

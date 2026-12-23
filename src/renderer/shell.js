@@ -31,13 +31,13 @@
   let sentLayout = '';
   function sendLayout() {
     const anchors = {};
-    for (const [k, id] of Object.entries({ omni: 'omni', site: 'site', quiet: 'quiet', menu: 'menubtn', acct: 'acctbtn', sky: 'skybtn', dl: 'dl', y: 'ybtn', bar: 'bar', star: 'star', media: 'media', pops: 'pops' })) {
+    for (const [k, id] of Object.entries({ omni: 'omni', site: 'site', quiet: 'quiet', menu: 'menubtn', acct: 'acctbtn', sky: 'skybtn', dl: 'dl', y: 'ybtn', bar: 'bar', star: 'star', key: 'key', media: 'media', pops: 'pops' })) {
       const r = rect($(id));
       anchors[k] = r.w ? r : null; // a hidden button lends its neighbour's place
     }
     anchors.menu = anchors.menu || anchors.bar;
     for (const k of ['dl', 'sky', 'acct', 'media', 'y']) anchors[k] = anchors[k] || anchors.menu;
-    for (const k of ['quiet', 'star', 'pops']) anchors[k] = anchors[k] || anchors.omni;
+    for (const k of ['quiet', 'star', 'pops', 'key']) anchors[k] = anchors[k] || anchors.omni;
     const d = { sheet: rect($('sheet')), anchors };
     const s = JSON.stringify(d);
     if (s === sentLayout) return;
@@ -253,6 +253,8 @@
     $('star').classList.toggle('on', !!(x && x.fav));
     $('staricon').setAttribute('href', x && x.fav ? '#i-star-f' : '#i-star');
     tip($('star'), (x && x.fav ? t('Edit favourite') : t('Add to favourites')) + ' (Ctrl+D)');
+    $('key').hidden = !ST.key;
+    if (ST.key) { $('key').classList.toggle('ask', ST.key.ask); tip($('key'), ST.key.ask ? t('Save the password') : t('Passwords for this site')); }
     $('zoomchip').hidden = !(x && x.zoom !== 100 && !x.internal);
     if (x) $('zoomchip').textContent = x.zoom + '%';
     $('pops').hidden = !(x && x.stopped);
@@ -274,7 +276,7 @@
     $('updot').hidden = ST.update.phase !== 'ready' && ST.update.phase !== 'stuck';
     $('ybtn').hidden = !ST.look.yesterday || !ST.yesterday.length;
     $('ycount').textContent = String(ST.yesterday.length);
-    for (const [id, k] of [['ybtn', 'y'], ['site', 'site'], ['quiet', 'quiet'], ['dl', 'dl'], ['skybtn', 'sky'], ['acctbtn', 'acct'], ['menubtn', 'menu'], ['star', 'star'], ['media', 'media'], ['pops', 'popups']]) $(id).setAttribute('aria-expanded', ST.pop === k ? 'true' : 'false');
+    for (const [id, k] of [['ybtn', 'y'], ['site', 'site'], ['quiet', 'quiet'], ['dl', 'dl'], ['skybtn', 'sky'], ['acctbtn', 'acct'], ['menubtn', 'menu'], ['star', 'star'], ['key', 'keys'], ['media', 'media'], ['pops', 'popups']]) $(id).setAttribute('aria-expanded', ST.pop === k ? 'true' : 'false');
     q.setAttribute('aria-expanded', ST.pop === 'suggest' ? 'true' : 'false');
     $('cmaxicon').setAttribute('href', ST.maximized ? '#i-restoredown' : '#i-max');
     tip($('cmax'), ST.maximized ? t('Restore') : t('Maximise'));
@@ -474,6 +476,7 @@
   $('reload').addEventListener('click', (e) => { const x = active(); solby.send('nav', x && x.loading ? 'stop' : e.shiftKey ? 'hard' : 'reload'); });
   $('site').addEventListener('click', () => { const x = active(); if (!x || x.internal) q.focus(); else card('site', rect($('site'))); });
   $('star').addEventListener('click', () => solby.send('star'));
+  $('key').addEventListener('click', () => solby.send('pw', { act: 'keys' }));
   $('zoomchip').addEventListener('click', () => solby.send('zoom', 0));
   pop('ybtn', 'y'); pop('quiet', 'quiet'); pop('dl', 'dl'); pop('skybtn', 'sky'); pop('menubtn', 'menu'); pop('acctbtn', 'acct'); pop('pops', 'popups');
   pop('media', 'media');

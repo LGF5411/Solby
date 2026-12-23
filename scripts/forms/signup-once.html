@@ -1,0 +1,4 @@
+<!doctype html><meta charset="utf-8"><title>Sign up once</title>
+<!-- A modern sign-up: one password field that says new-password, a button outside of any form. -->
+<div class="card"><h1>Get started free</h1><div><input id="u" type="email" name="email" placeholder="Work email" autocomplete="email"></div><div><input id="p" type="password" placeholder="Password" autocomplete="new-password" minlength="8"><small>At least 8 characters</small></div><div><button id="go">Get started</button></div><p>Have an account? <a id="in" href="#login">Log in</a></p></div>
+<script>document.getElementById('go').onclick = () => fetch('/api', { method: 'POST', body: '{}' }).then(() => { document.querySelector('.card').outerHTML = '<h1>Check your mail</h1>'; });</script>

@@ -1,0 +1,5 @@
+<!doctype html><meta charset="utf-8"><title>Shadow fields</title>
+<!-- Reddit-like: an ordinary <form> in the page, but every input inside its own web component. -->
+<script>customElements.define('text-input', class extends HTMLElement { connectedCallback() { this.attachShadow({ mode: 'open' }).innerHTML = '<label><span>' + this.getAttribute('label') + '</span><input type="' + (this.getAttribute('type') || 'text') + '" name="' + this.getAttribute('name') + '"></label>'; } });</script>
+<main><form id="login" action="javascript:void 0"><fieldset><text-input id="u" name="username" label="Email or username"></text-input></fieldset><fieldset><text-input id="p" name="password" type="password" label="Password"></text-input></fieldset></form><div class="buttons"><button id="go" type="button" class="login"><span>Log In</span></button></div></main>
+<script>document.getElementById('go').onclick = () => fetch('/api', { method: 'POST', body: '{}' }).then(() => { document.querySelector('main').textContent = 'Home'; });</script>

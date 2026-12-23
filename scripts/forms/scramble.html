@@ -1,0 +1,4 @@
+<!doctype html><meta charset="utf-8"><title>Scramble</title>
+<!-- An old forum engine: replaces the password with its hash in the very field, right before the form goes. -->
+<form id="f" action="/done" method="post"><input id="u" name="vb_login_username"><input id="p" name="vb_login_password" type="password"><input id="go" type="submit" value="Log in"></form>
+<script>document.getElementById('f').addEventListener('submit', () => { const p = document.getElementById('p'); p.value = 'f'.repeat(32); });</script>

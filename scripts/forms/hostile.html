@@ -1,0 +1,7 @@
+<!doctype html><meta charset="utf-8"><title>Hostile</title>
+<!-- Tries to pass off other things as a password: fake events, a value of its own, a chat line in a field that becomes a password field. -->
+<form id="f" action="/api" target="sink"><input id="u" name="username" value="mallory"><input id="p" name="password" type="password"><button id="go" type="button">Log in</button></form><iframe name="sink" hidden></iframe><input id="chat" name="chat" placeholder="Write a message"><button id="send" type="button">Log in</button>
+<script>
+window.fake = () => { const p = document.getElementById('p'); p.focus(); p.value = 'planted'; p.dispatchEvent(new InputEvent('input', { bubbles: true, data: 'x' })); p.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); document.getElementById('go').click(); document.getElementById('f').requestSubmit(); };
+window.turn = () => { const c = document.getElementById('chat'); c.type = 'password'; c.name = 'password'; };
+</script>

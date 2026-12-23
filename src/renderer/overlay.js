@@ -109,7 +109,7 @@
           (ST.update.phase === 'ready' ? row('tool', 'i-restore', t('Solby {v} is ready', { v: ST.update.version }), { v: 'update', sub: t('Installs when you close Solby. Click to restart now.') }) + sep
             : ST.update.phase === 'stuck' ? row('tool', 'i-download', t('Solby {v} is out', { v: ST.update.version }), { v: 'update', sub: t('It did not install by itself. Click to download it.') }) + sep : '') +
           row('new', 'i-plus', t('New tab'), { key: 'Ctrl+T' }) + row('private', 'i-mask', t('New private tab'), { key: 'Ctrl+Shift+N' }) + sep +
-          row('page', 'i-star', t('Favourites'), { v: 'favourites', key: 'Ctrl+Shift+O' }) + row('page', 'i-history', t('History'), { v: 'history', key: 'Ctrl+H' }) +
+          row('page', 'i-star', t('Favourites'), { v: 'favourites', key: 'Ctrl+Shift+O' }) + row('page', 'i-history', t('History'), { v: 'history', key: 'Ctrl+H' }) + row('page', 'i-key', t('Passwords'), { v: 'passwords' }) +
           row('open', 'i-download', t('Downloads'), { v: 'dl', key: 'Ctrl+J' }) + (ST.yesterday.length ? row('open', 'i-moon', t('Rested yesterday'), { v: 'y', after: '<span class="count">' + ST.yesterday.length + '</span>' }) : '') + sep +
           row(m.on ? 'match-end' : 'match-start', 'i-gamepad', m.on ? t('End match mode') : t('Match mode'), { key: 'Ctrl+Shift+M' }) + row('open', 'i-gauge', t('Memory by tab'), { v: 'mem', key: 'Shift+Esc' }) +
           row('set', 'i-shield', t('Quiet: no ads or trackers'), { v: 'quietOn:' + !ST.quiet.on, on: ST.quiet.on }) + sep +
@@ -337,8 +337,56 @@
         w: 360, anchor: ST.anchors.site, lead: true, label: t('Sign in'), role: 'dialog', sig: 'l' + p.id, takeFocus: true,
         mount(box) { box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); act('login', '1'); } }); setTimeout(() => $('lname').focus(), 60); },
         html: '<div class="pad">' + head(icon('i-key', 17), a.host) + '<p class="lead">' + esc(a.proxy ? t('The proxy of your network asks for a name and password.') : t('This device or site asks for a name and password.')) + (a.realm ? ' «' + esc(a.realm) + '»' : '') + '</p>' + (a.again ? note('i-alert', t('That name or password did not fit. Try again.'), 'warn') : '') + (a.open ? note('i-lock-open', t('Not encrypted. Others in this network can read the password.'), 'warn') : '') +
-          '<label class="fld">' + esc(t('Name')) + '<input class="txt" id="lname" autocomplete="off" spellcheck="false"></label><label class="fld">' + esc(t('Password')) + '<input class="txt" id="lpass" type="password" autocomplete="off"></label>' +
+          '<label class="fld">' + esc(t('User name')) + '<input class="txt" id="lname" autocomplete="off" spellcheck="false"></label><label class="fld">' + esc(t('Password')) + '<input class="txt" id="lpass" type="password" autocomplete="off"></label>' +
           '<div class="acts">' + btn('login', '1', t('Sign in'), 'pbtn') + btn('perm', '0', t('Cancel')) + '</div></div>'
+      };
+    },
+
+    // Under a sign-in field: saved names, or a new strong password. The field keeps the keyboard.
+    pw(l) {
+      const d = l.data;
+      const r = d.at;
+      const list = d.items.map((x, i) => row('pw', 'i-user', x.user || t('No name'), { v: 'pick:' + x.id, sub: x.host, key: !i && !d.pass ? '↓' : '' })).join('');
+      const own = d.pass ? '<div class="mrow tall" style="gap:4px;padding-right:6px">' + icon('i-key', 17) + '<button class="two" data-a="pw" data-v="make" style="padding-left:8px"><span class="t1">' + esc(t('Use a strong password')) + '</span><small class="secret">' + esc(d.pass) + '</small></button><button class="hov ib sm" data-a="pw" data-v="again" title="' + esc(t('Another one')) + '" aria-label="' + esc(t('Another one')) + '">' + icon('i-reload', 15) + '</button></div>' : '';
+      return {
+        at: r ? { left: Math.round(Math.max(12, Math.min(ST.win.w - 12 - 280, r.x))), top: Math.round(r.y + r.h + 4), w: Math.round(Math.max(280, Math.min(420, r.w))) } : undefined, over: r ? r.y : 0,
+        w: 320, anchor: r ? undefined : ST.anchors.key, stem: !r, cls: 'flat', still: true, label: t('Saved passwords'), role: 'menu', sig: JSON.stringify([d.items, d.pass, d.host, r]),
+        html: '<div class="pad">' + (d.host ? note('i-info', t('For {host}, inside this page', { host: d.host })) : '') + own + (own && list ? sep : '') + list +
+          (d.open ? note('i-lock-open', t('Not encrypted. Others in this network can read the password.'), 'warn') : '') + sep + row('pw', 'i-key', t('All passwords'), { v: 'all' }) + '</div>'
+      };
+    },
+
+    // After a sign-in that worked.
+    pwsave(l) {
+      const d = l.data;
+      const known = new Set(d.known.map((u) => u.toLowerCase()));
+      const words = (box) => {
+        const up = known.has($('pwuser').value.trim().toLowerCase());
+        box.querySelector('.head .grow').textContent = up ? t('Update the password?') : t('Save the password?');
+        box.querySelector('[data-v=save]').textContent = up ? t('Update') : t('Save');
+      };
+      return {
+        w: 404, anchor: ST.anchors.key || ST.anchors.site, label: t('Save the password?'), role: 'dialog', sig: 's' + d.id,
+        mount(box) {
+          words(box);
+          $('pwuser').addEventListener('input', () => words(box));
+          box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.id === 'pwuser') { e.preventDefault(); act('pw', 'save'); } });
+        },
+        html: '<div class="pad">' + head(icon('i-key', 17), ' ', d.host) +
+          '<label class="fld">' + esc(t('User name')) + '<input class="txt" id="pwuser" autocomplete="off" spellcheck="false" value="' + esc(d.user) + '" placeholder="' + esc(t('Name or e-mail')) + '"></label>' +
+          '<div class="fld">' + esc(t('Password')) + '<div class="txt pwline"><span class="secret grow cut" id="pwpass">••••••••••</span><button class="hov ib sm" data-a="pw" data-v="peek" title="' + esc(t('Show')) + '" aria-label="' + esc(t('Show the password')) + '">' + icon('i-eye', 16) + '</button></div></div>' +
+          (d.open ? note('i-lock-open', t('Not encrypted. Others in this network can read the password.'), 'warn') : '') +
+          '<div class="acts">' + btn('pw', 'save', t('Save'), 'pbtn') + btn('pw', 'later', t('Not now')) + btn('pw', 'never', t('Never here'), 'hov qbtn bare') + '</div></div>'
+      };
+    },
+
+    // The key in the address bar.
+    keys(l) {
+      const d = l.data;
+      return {
+        w: 348, anchor: ST.anchors.key, label: t('Saved passwords'), sig: JSON.stringify(d.items),
+        html: '<div class="pad">' + head(icon('i-key', 17), t('Passwords'), d.host) + d.items.map((x) => '<div class="mrow" style="gap:4px;padding:0 3px 0 0">' + '<button class="hov mrow' + (x.host ? ' tall' : '') + '" style="flex:1;min-width:0" data-a="pw" data-v="pick:' + esc(x.id) + '" title="' + esc(t('Fill in on this page')) + '">' + icon('i-user', 17) + '<span class="two"><span class="t1">' + esc(x.user || t('No name')) + '</span>' + (x.host ? '<small class="cut">' + esc(x.host) + '</small>' : '') + '</span></button>' +
+          '<button class="hov ib sm" data-a="pw" data-v="pass:' + esc(x.id) + '" title="' + esc(t('Copy the password')) + '" aria-label="' + esc(t('Copy the password')) + ' ' + esc(x.user) + '">' + icon('i-copy', 15) + '</button></div>').join('') + '<div class="acts">' + btn('pw', 'all', t('All passwords')) + '</div></div>'
       };
     },
 
@@ -454,6 +502,7 @@
     scroll.style.maxHeight = ST.win.h - 24 + 'px';
     const h = box.offsetHeight;
     if (p.top + h <= ST.win.h - 12) return;
+    if (spec.over && spec.over - h - 4 > 12) { p.top = spec.over - h - 4; root.dataset.top = p.top; return; } // above the field, never on it
     const room = ST.win.h - p.top - 12;
     const a = spec.anchor;
     const side = ST.look.tabs === 'side' && a && a.x + a.w < 300 && a.y > 120;
@@ -557,6 +606,12 @@
         return send('perm', { id: p.id, allow: v === '1', remember: !!($('remember') && $('remember').checked), shot: shot ? shot.dataset.shot : '', sound: !!($('sound') && $('sound').checked) });
       }
       case 'login': return ST.perm && send('perm', { id: ST.perm.id, allow: true, name: $('lname').value, pass: $('lpass').value });
+      case 'pw': {
+        const id = ST.layer.data && ST.layer.data.id;
+        if (first === 'peek') { const el = $('pwpass'); if (el.dataset.open) { delete el.dataset.open; el.textContent = '••••••••••'; return undefined; } }
+        if (first === 'pass') return send('pw', { act: 'copy', id: second, what: first });
+        return send('pw', { act: first, id: second || id, user: $('pwuser') ? $('pwuser').value : '' });
+      }
       case 'cert': return ST.perm && send('perm', { id: ST.perm.id, allow: true, cert: v });
       case 'guard': return send('guard', v);
       case 'dl': return send('dl', { action: first, id: +second });
@@ -601,7 +656,8 @@
     if (el && el.tagName === 'IMG' && el.classList.contains('fav16')) { const s = document.createElement('span'); s.innerHTML = icon('i-globe', 16); el.replaceWith(s.firstChild); }
   }, true);
 
-  solby.on('focus-card', () => { const b = $('box'); if (b) b.focus(); });
+  solby.on('focus-card', () => { const b = $('box'); if (b) (ST.layer && ST.layer.kind === 'pw' ? b.querySelector('button[data-a]') : b).focus(); });
+  solby.on('pw-peek', (d) => { const el = $('pwpass'); if (el && ST.layer && ST.layer.data && ST.layer.data.id === d.id) { el.dataset.open = '1'; el.textContent = d.pass; } });
   solby.on('state', (p) => {
     const lang = ST && ST.lang;
     if (!ST && !p.full) return;

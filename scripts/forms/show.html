@@ -1,0 +1,5 @@
+<!doctype html><meta charset="utf-8"><title>Show password</title>
+<!-- "Show" turns the field into plain text; the page turns it back right before it sends. -->
+<div class="login"><input id="u" name="email" type="email" placeholder="Email"><span><input id="p" name="password" type="password" placeholder="Password"><button id="eye" type="button" aria-label="Show password"><svg width="16" height="16"><circle cx="8" cy="8" r="5"/></svg></button></span><button id="go" type="button">Sign in</button></div>
+<script>const p = document.getElementById('p'); document.getElementById('eye').onclick = () => { p.type = p.type === 'password' ? 'text' : 'password'; };
+document.getElementById('go').onclick = () => { p.type = 'password'; setTimeout(() => { location.href = '/done'; }, 100); };</script>

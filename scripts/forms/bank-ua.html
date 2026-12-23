@@ -1,0 +1,4 @@
+<!doctype html><meta charset="utf-8"><title>Банк</title>
+<!-- A Ukrainian bank: the phone number is the login, the button has no word that says "log in". -->
+<div class="auth"><h2>Вхід до інтернет-банкінгу</h2><div class="row"><span class="cap">Номер телефону</span><input id="u" type="tel" name="phone" value="+380"></div><div class="row"><span class="cap">Пароль</span><input id="p" type="password" name="password"></div><button id="go" type="button">Продовжити</button><button id="forgot" type="button">Забули пароль?</button></div>
+<script>document.getElementById('go').onclick = () => fetch('/api', { method: 'POST', body: '{}' }).then(() => { document.querySelector('.auth').remove(); });</script>

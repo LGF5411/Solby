@@ -1,0 +1,4 @@
+<!doctype html><meta charset="utf-8"><title>Closed</title>
+<!-- A closed shadow root. Out of reach by design: forms.js must simply stay quiet and not break. -->
+<div id="host"></div>
+<script>const r = document.getElementById('host').attachShadow({ mode: 'closed' }); r.innerHTML = '<input id="u" placeholder="Login"><input id="p" type="password"><button>Log in</button>'; r.getElementById('p').style.width = '200px';</script>

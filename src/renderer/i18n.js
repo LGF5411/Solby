@@ -7,7 +7,8 @@
       tab: ['tab', 'tabs'], 'tab asleep': ['tab asleep', 'tabs asleep'], 'tab slept': ['tab slept', 'tabs slept'], 'tab rested': ['tab is resting in Yesterday', 'tabs are resting in Yesterday'],
       'ad or tracker blocked': ['ad or tracker blocked', 'ads and trackers blocked'], 'download waited, running again': ['download waited, running again', 'downloads waited, running again'],
       'download is still running': ['download is still running', 'downloads are still running'], site: ['site', 'sites'], bookmark: ['bookmark', 'bookmarks'], link: ['link', 'links'], item: ['item', 'items'],
-      'link was added': ['link was added', 'links were added'], 'page in history': ['page in history', 'pages in history']
+      'link was added': ['link was added', 'links were added'], 'page in history': ['page in history', 'pages in history'],
+      password: ['password', 'passwords'], 'more account has': ['more account has', 'more accounts have'], leaked: ['leaked', 'leaked'], repeated: ['repeated', 'repeated'], weak: ['weak', 'weak']
     }
   };
   // Phrases that are the same in every language, or need another English text than their key.

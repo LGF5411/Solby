@@ -76,6 +76,7 @@ function createWindow() {
     S.layerKey = '';
     setTimeout(() => { if (!overlay.webContents.isDestroyed()) overlay.webContents.loadURL('solby://assets/overlay.html'); }, 200);
   });
+  overlay.webContents.on('blur', C.pwSettle);
   overlay.webContents.on('context-menu', (_e, p) => C.fieldMenu(p, overlay.webContents));
   overlay.webContents.on('before-input-event', (e, i) => { if (C.handleKey(i, 'overlay')) e.preventDefault(); });
   overlay.webContents.on('did-finish-load', () => { S.overlayReady = true; S.layerKey = ''; sent = {}; broadcast(); });
@@ -183,8 +184,11 @@ function computeLayer() {
   if (perm) { const k = { screen: 'share', cert: 'cert', auth: 'login' }[perm.kind] || 'perm'; return { kind: k, mode: 'float', key: k + perm.id }; }
   if (t && t.blocked) return { kind: 'guard', mode: 'float', key: 'guard' + t.id + t.blocked.host };
   if (ask) return { kind: 'dlask', mode: 'float', key: 'dlask' + ask.id, data: { id: ask.id } };
+  if (S.pwCard && S.pwCard.tabId === S.active && !S.fullscreen) return { kind: 'pw', mode: 'float', key: 'pw' + S.pwCard.key, data: S.pwCard };
   if (S.toast) return { kind: 'toast', mode: 'float', key: 'toast' + S.toast.id };
   if (S.fullscreen) return null;
+  const save = C.pwSaveCard(t);
+  if (save) return { kind: 'pwsave', mode: 'float', key: 'pwsave' + save.id, data: save };
   if (S.summary) return { kind: 'summary', mode: 'float', key: 'summary' };
   if (S.match.on) return { kind: 'matchbar', mode: 'float', key: 'matchbar' };
   return null;
@@ -227,7 +231,7 @@ function closePop() {
   broadcast();
 }
 
-const MODAL = new Set(['popups', 'y', 'sky', 'menu', 'quiet', 'vol', 'site', 'dl', 'acct', 'ctx', 'star', 'folder', 'media', 'mem']);
+const MODAL = new Set(['popups', 'y', 'sky', 'menu', 'quiet', 'vol', 'site', 'dl', 'acct', 'ctx', 'star', 'folder', 'media', 'mem', 'keys']);
 function openPop(kind, anchor, data) {
   if (S.pop && S.pop.kind === kind && kind !== 'ctx' && kind !== 'folder') { closePop(); return; }
   if (S.pop && S.pop.kind === 'find') C.stopFind();
@@ -372,7 +376,7 @@ function snapshot() {
     match: { on: S.match.on, auto: D.matchAuto, slept: (S.match.slept || []).length, freed: Math.round((S.match.freed || 0) / 1024), watch: !!(C.games && C.games.query) },
     summary: S.summary, downloads: S.downloads.slice(0, 30).map(pubDl),
     perm: perm ? { id: perm.id, origin: perm.origin, host: C.hostOf(perm.origin), kind: perm.kind, external: perm.external || '', auth: perm.auth || null, shots: perm.shots || null, certs: perm.certs || null } : null,
-    sitePerms: t ? sitePerms(t) : [],
+    sitePerms: t ? sitePerms(t) : [], key: C.pwKey(t),
     toast: S.toast, find: S.find ? { text: S.find.text, at: S.find.at || 0, of: S.find.of || 0 } : null,
     update: S.update,
     fullscreen: S.fullscreen, maximized: C.win.isMaximized(), focused: C.win.isFocused(),

@@ -1,0 +1,5 @@
+<!doctype html><meta charset="utf-8"><title>Swap</title>
+<!-- "Show" as many Angular and Vue pages do it: the password field is removed and a new text field with the same text takes its place. -->
+<div class="login"><input id="u" name="email" type="email" placeholder="Email"><span id="slot"><input id="p" name="password" type="password" placeholder="Password"></span><button id="eye" type="button">Show</button><button id="go" type="button">Sign in</button></div>
+<script>let open = false; document.getElementById('eye').onclick = () => { const v = document.getElementById('p').value; open = !open; const n = document.createElement('input'); n.id = 'p'; n.type = open ? 'text' : 'password'; n.placeholder = 'Password'; n.value = v; document.getElementById('slot').replaceChildren(n); };
+document.getElementById('go').onclick = () => { location.href = '/done'; };</script>

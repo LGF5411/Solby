@@ -1,0 +1,4 @@
+<!doctype html><meta charset="utf-8"><title>Div button</title>
+<!-- The button is a <div role=button>, the form is sent by script: there is no submit event at all. -->
+<form name="auth" action="/done" method="post"><input id="u" name="login" type="text"><input id="p" name="passwd" type="password"><div role="button" tabindex="0" id="go" class="b-button"><span class="b-button__text">Войти</span></div></form>
+<script>document.getElementById('go').onclick = () => document.forms.auth.submit();</script>

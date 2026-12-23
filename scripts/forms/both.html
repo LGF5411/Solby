@@ -1,0 +1,6 @@
+<!doctype html><meta charset="utf-8"><title>Both</title>
+<!-- A shop with sign-in and sign-up side by side, both without <form>. -->
+<style>.col{float:left;width:300px;margin:20px}input{display:block;margin:8px 0;padding:6px}</style>
+<div class="cols"><div class="col"><h3>I am a customer</h3><input id="u" name="l_email" placeholder="E-mail"><input id="p" name="l_password" type="password" placeholder="Password"><button id="go">Sign in</button></div>
+<div class="col"><h3>New here?</h3><input id="u2" name="r_email" placeholder="E-mail"><input id="p2" name="r_password" type="password" placeholder="Password"><input id="p3" name="r_password_confirm" type="password" placeholder="Confirm password"><button id="go2">Create account</button></div></div>
+<script>document.querySelectorAll('button').forEach((b) => { b.onclick = () => fetch('/api', { method: 'POST', body: '{}' }); });</script>

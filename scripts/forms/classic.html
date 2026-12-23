@@ -1,0 +1,10 @@
+<!doctype html><meta charset="utf-8"><title>Classic</title>
+<!-- Server-side site: labels, a plain form, a remembered tick, a way to a forgotten password. -->
+<style>body{font:16px sans-serif;margin:40px}label{display:block;margin:12px 0}input{padding:6px}</style>
+<h1>My shop</h1>
+<form id="login-form" action="/done" method="post">
+  <label for="email">E-mail</label><input id="email" name="email" type="email" autocomplete="username" required>
+  <label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required>
+  <p><label><input type="checkbox" name="remember" id="remember"> Remember me</label></p>
+  <button id="go" type="submit">Log in</button> <a id="forgot" href="/done?forgot">Forgot your password?</a>
+</form>

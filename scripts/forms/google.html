@@ -1,0 +1,17 @@
+<!doctype html><meta charset="utf-8"><title>Google-like</title>
+<!-- Two steps in one page. Step one carries a hidden password field; step two shows the address as text and keeps it in a hidden input. -->
+<style>input{padding:12px;width:300px}button{padding:10px}</style>
+<div id="view"><h1>Sign in</h1><form id="f1" novalidate onsubmit="return false">
+  <input type="email" id="identifierId" name="identifier" autocomplete="username webauthn" aria-label="Email or phone" autofocus>
+  <input type="password" name="hiddenPassword" tabindex="-1" aria-hidden="true" style="display:none">
+</form><button type="button" id="next"><span jsname="V67aGc">Next</span></button></div>
+<script>
+const two = (mail) => {
+  document.getElementById('view').innerHTML = '<h1>Welcome</h1><div role="link" tabindex="0">' + mail + '</div><form id="f2" novalidate onsubmit="return false"><input type="email" name="identifier" id="hiddenEmail" autocomplete="username" readonly tabindex="-1" aria-hidden="true" style="display:none" value="' + mail + '"><input type="password" name="Passwd" id="pw" autocomplete="current-password" aria-label="Enter your password"><input type="checkbox" id="showit"><label for="showit">Show password</label></form><button type="button" id="next2"><span>Next</span></button>';
+  document.getElementById('pw').focus();
+  document.getElementById('next2').onclick = () => setTimeout(() => { location.href = '/done'; }, 200);
+};
+const go = () => { const m = document.getElementById('identifierId').value; if (m) setTimeout(() => two(m), 150); };
+document.getElementById('next').onclick = go;
+document.getElementById('identifierId').onkeydown = (e) => { if (e.key === 'Enter') go(); };
+</script>

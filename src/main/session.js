@@ -9,7 +9,7 @@ const guard = require('./guard');
 const signin = require('./signin');
 const { S } = C;
 
-const PAGE_HOSTS = new Set(['today', 'blocked', 'error', 'settings', 'history', 'favourites']);
+const PAGE_HOSTS = new Set(['today', 'blocked', 'error', 'settings', 'history', 'favourites', 'passwords']);
 
 // ---------- is this address safe to open? ----------
 // Full stop only for real danger: a known phishing or malware address, or a fake of a known brand.
@@ -205,7 +205,7 @@ function setup(ses, secret) {
     h['User-Agent'] = signinUA(mode);
     return cb({ requestHeaders: h });
   });
-  ses.registerPreloadScript({ type: 'frame', id: 'solby-page', filePath: path.join(C.SRC, 'preload', 'page.js') });
+  for (const x of ['page', 'forms']) ses.registerPreloadScript({ type: 'frame', id: 'solby-' + x, filePath: path.join(C.SRC, 'preload', x + '.js') });
 
   pages(ses, secret);
   permissions(ses, secret);

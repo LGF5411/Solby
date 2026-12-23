@@ -2,7 +2,7 @@
 // Solby — start here. One window: the sky frame (shell), tabs as WebContentsViews on the sheet, and an overlay view
 // on top for everything Solby itself says (it always hangs from the sky).
 //   ctx.js shared state · view.js window and overlay · tabs.js tabs and spaces · session.js network, permissions, downloads
-//   omni.js address bar · media.js sound and video · pages.js Solby's own pages · updater.js silent updates
+//   omni.js address bar · media.js sound and video · passwords.js + vault.js passwords · pages.js Solby's own pages · updater.js silent updates
 const { app, ipcMain, Menu, shell, protocol, clipboard, nativeTheme } = require('electron');
 const path = require('path');
 const fs = require('fs');
@@ -31,6 +31,7 @@ require('./session');
 require('./account');
 require('./omni');
 require('./media');
+require('./passwords');
 require('./pages');
 const { S } = C;
 
@@ -74,8 +75,8 @@ Object.assign(C, {
   boot: () => ({ phase: C.sky(C.now()).phase, look: C.lookNow(), lang: C.lang }),
   flushStores: () => { C.saveTabs(); [C.settings, C.saved, C.hist, C.favs.store].forEach((x) => x.save(true)); },
   openPage(page, section) {
-    if (!['settings', 'history', 'favourites'].includes(page)) return;
-    const url = 'solby://' + page + '/' + (/^[a-z]+$/.test(section || '') ? '#' + section : '');
+    if (!['settings', 'history', 'favourites', 'passwords'].includes(page)) return;
+    const url = 'solby://' + page + '/' + (/^([a-z]+|\d+)$/.test(section || '') ? '#' + section : '');
     const t = S.tabs.find((x) => !x.private && C.hostOf(x.url) === page && x.url.startsWith('solby:'));
     if (t) { C.select(t.id); if (section && t.view) t.view.webContents.loadURL(url).catch(() => {}); return; }
     const cur = C.activeTab();
@@ -254,12 +255,16 @@ C.handleKey = (i, from) => {
   if (k === 'f3') return act(() => (S.find ? findText({ text: S.find.text, next: true, dir: sh ? -1 : 1 }) : openFind()));
   if (k === 'f11') return act(() => (S.fullscreen ? (C.exitPageFullscreen(), S.f11 = false, C.setFullscreen(false)) : C.toggleF11()));
   if (k === 'f12' && from === 'page') return act(devtools);
+  // The list under a sign-in field: the arrow walks into it, the field keeps what was typed.
+  if (k === 'arrowdown' && from === 'page' && S.overlayOn && S.layerKey.startsWith('pw:')) return act(() => { C.overlay.webContents.focus(); C.overlay.webContents.send('focus-card'); });
   if (k === 'escape') {
     if (sh) return act(() => C.openPop('mem', S.anchors.menu));
     if (S.fullscreen) return act(() => { C.exitPageFullscreen(); S.f11 = false; C.setFullscreen(false); });
     if (S.pop && from !== 'shell') return act(C.closePop);
     const L = C.computeLayer();
     if (L && L.kind === 'summary') return act(() => { S.summary = null; C.broadcast(); });
+    if (L && L.kind === 'pw') return act(() => { C.pwDismiss(); if (from === 'overlay') C.focusPage(); });
+    if (L && L.kind === 'pwsave' && from === 'overlay') return act(C.pwFold);
     if (L && L.kind === 'quit') return act(() => { S.quitAsk = false; C.broadcast(); });
     if (L && (L.kind === 'perm' || L.kind === 'share' || L.kind === 'cert' || L.kind === 'login')) { const p = S.perms.find((x) => x.tabId === S.active); if (p) return act(() => C.answerPerm({ id: p.id, allow: false })); }
     const t = C.activeTab();
@@ -305,6 +310,7 @@ C.pageMenu = (t, wc, p) => {
       { label: T('Search for “{text}”', { text: short }), click: () => C.addTab({ url: C.resolveInput(s.slice(0, 1000)).url }, { after: t }) },
       { label: T('Translate selection'), click: () => C.addTab({ url: 'https://translate.google.com/?sl=auto&tl=' + C.lang + '&op=translate&text=' + encodeURIComponent(s.slice(0, 4000)) }, { after: t }) }, sep);
   }
+  items.push(...C.pwMenu(t, wc, p));
   items.push(
     { label: T('Back'), enabled: wc.navigationHistory.canGoBack(), click: () => navAct('back') },
     { label: T('Forward'), enabled: wc.navigationHistory.canGoForward(), click: () => navAct('fwd') },
@@ -533,7 +539,9 @@ function setupIpc() {
     else if (a === 'folder') shell.openPath(C.downloadDir());
   });
   on('quit', (yes) => { S.quitAsk = false; S.quitSure = !!yes; if (yes) C.win.close(); else C.broadcast(); });
+  on('pw', C.pwFromCard);
   C.setupMedia();
+  C.setupPasswords();
   C.setupPages();
 }
 

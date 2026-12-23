@@ -1,0 +1,16 @@
+<!doctype html><meta charset="utf-8"><title>Microsoft-like</title>
+<!-- Both steps are in the page from the start; the second one waits outside on the right and slides in. -->
+<style>#stage{width:360px;overflow:hidden;border:1px solid #ccc}#track{display:flex;width:720px;transition:transform .25s}#track>div{width:340px;padding:10px}.off{position:fixed;left:-9999px;top:0}input{padding:8px;width:280px}</style>
+<div id="stage"><form name="f1" id="i0281" novalidate action="/done" method="post"><div id="track">
+  <div><div role="heading" aria-level="1">Sign in</div><input type="email" name="loginfmt" id="i0116" maxlength="113" autocomplete="username webauthn" placeholder="Email, phone, or Skype"><input type="submit" id="idSIButton9" value="Next"></div>
+  <div><div id="displayName"></div><div role="heading" aria-level="1">Enter password</div><input name="passwd" type="password" id="i0118" autocomplete="current-password" placeholder="Password" maxlength="120" tabindex="-1"><input type="submit" id="idSIButton9b" value="Sign in"></div>
+</div></form></div>
+<script>
+let step = 1;
+document.forms.f1.addEventListener('submit', (e) => {
+  if (step === 2) return;
+  e.preventDefault();
+  const m = document.getElementById('i0116').value; if (!m) return;
+  setTimeout(() => { step = 2; document.getElementById('displayName').textContent = m; document.getElementById('track').style.transform = 'translateX(-360px)'; const p = document.getElementById('i0118'); p.removeAttribute('tabindex'); setTimeout(() => p.focus(), 260); }, 100);
+});
+</script>

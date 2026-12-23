@@ -1,0 +1,11 @@
+<!doctype html><meta charset="utf-8"><title>Discord-like</title>
+<!-- The name accepts an address or a phone, both fields are type-correct but the names change on every visit. -->
+<style>input{padding:10px;width:320px;display:block}.eyebrow{font-weight:600;margin-top:12px}</style>
+<div class="wrapper__921c5 authBox__921c5"><form class="authBoxExpanded__921c5"><h1>Welcome back!</h1>
+  <h5 class="eyebrow"><label for="uid_32">Email or Phone Number<span>*</span></label></h5><input id="uid_32" class="inputDefault__0f084" name="email" type="text" aria-label="Email or Phone Number" autocomplete="email" maxlength="999" autocapitalize="none">
+  <h5 class="eyebrow"><label for="uid_34">Password<span>*</span></label></h5><input id="uid_34" class="inputDefault__0f084" name="password" type="password" aria-label="Password" autocomplete="off" maxlength="999">
+  <button type="button" class="link__921c5" id="forgot"><div class="contents__201d5">Forgot your password?</div></button>
+  <button type="submit" class="marginBottom8" id="go"><div class="contents__201d5">Log In</div></button>
+  <div><span>Need an account?</span><button type="button" id="join"><div>Register</div></button></div>
+</form></div>
+<script>document.forms[0].addEventListener('submit', (e) => { e.preventDefault(); setTimeout(() => { history.pushState(1, '', '/channels/@me'); document.body.innerHTML = '<h1>Friends</h1>'; }, 120); });</script>

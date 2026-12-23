@@ -11,7 +11,7 @@ const { S } = C;
 const inSpace = (t) => t.pinned || t.space === C.settings.data.space;
 const shown = () => S.tabs.filter(inSpace);
 
-const PAGE_TITLES = { today: 'New tab', settings: 'Settings', history: 'History', favourites: 'Favourites' };
+const PAGE_TITLES = { today: 'New tab', settings: 'Settings', history: 'History', favourites: 'Favourites', passwords: 'Passwords' };
 const pageTitle = (u) => C.t(PAGE_TITLES[C.hostOf(u)] || 'New tab');
 
 // ---------- saved session ----------

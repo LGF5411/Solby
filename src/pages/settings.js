@@ -75,7 +75,7 @@
 
     import: () => title('Bring from another browser', 'Bookmarks are read from the files of other browsers on this computer. Nothing is sent anywhere.') +
       card(...(S.browsers.length ? S.browsers.map((b) => '<div class="set">' + '<span class="txtcol">' + esc(b.name) + '<small>' + esc(n(b.count, 'bookmark')) + '</small></span><button class="btn" data-import="' + b.id + '">' + esc(t('Bring over')) + '</button></div>') : ['<div class="set">' + text('No other browsers with bookmarks were found.') + '</div>'])) +
-      card(go('importFile', 'From a file', t('Every browser can export bookmarks as an HTML file.'), 'Choose…'), go('exportFile', 'Save my favourites to a file', n(S.counts.favs, 'link'), 'Save…')) + '<p class="foot" id="result" role="status"></p>',
+      card(go('importFile', 'From a file', t('Every browser can export bookmarks as an HTML file.'), 'Choose…'), go('exportFile', 'Save my favourites to a file', n(S.counts.favs, 'link'), 'Save…')) + h3('Passwords') + card(go('bringPasswords', 'Bring passwords over', t('From a file that the other browser makes.'), 'Open')) + '<p class="foot" id="result" role="status"></p>',
 
     keys: () => title('Shortcuts', 'They work on any keyboard layout.') + KEYS.map(([name, rows]) => h3(name) + card(...rows.map(([label, ...keys]) => '<div class="set" style="min-height:42px"><span class="txtcol">' + esc(t(label)) + '</span><span class="keys">' + keys.map((k) => '<kbd>' + esc(k) + '</kbd>').join('') + '</span></div>'))).join(''),
 
@@ -133,7 +133,7 @@
       await load();
       const b = document.querySelector('[data-act=clear]');
       if (b) { b.textContent = t('Cleared'); setTimeout(() => { b.textContent = t('Clear'); }, 2200); }
-    } else if (d.act === 'defaultBrowser' || d.act === 'site' || d.act === 'sitesBack') { send(d.act); setTimeout(load, 80); }
+    } else if (d.act === 'defaultBrowser' || d.act === 'site' || d.act === 'sitesBack' || d.act === 'bringPasswords') { send(d.act); setTimeout(load, 80); }
     else if (d.act) { const r = await ask(d.act); await load(); if (d.act === 'importFile' && r !== null) done(r); }
   });
   function done(c) { const r = $('result'); if (r) r.textContent = c ? n(c, 'link was added') : t('Nothing new was found.'); }

@@ -1,9 +1,9 @@
 'use strict';
-// The side list shared by Settings, History and Favourites.
+// The side list shared by Settings, History, Favourites and Passwords.
 (function () {
   const { $, esc, icon, t, send } = Kit;
   const LIST = [
-    ['@favourites', 'i-star', 'Favourites'], ['@history', 'i-history', 'History'], [],
+    ['@favourites', 'i-star', 'Favourites'], ['@history', 'i-history', 'History'], ['@passwords', 'i-key', 'Passwords'], [],
     ['look', 'i-palette', 'Look'], ['newtab', 'i-sun', 'New tab'], ['spaces', 'i-home', 'Spaces'], ['tabs', 'i-top', 'Tabs and memory'], ['play', 'i-gamepad', 'Games'], [],
     ['search', 'i-search', 'Search and start'], ['privacy', 'i-shield-ok', 'Safety and data'], ['downloads', 'i-download', 'Downloads'], ['import', 'i-import', 'Bring bookmarks'], [],
     ['keys', 'i-keyboard', 'Shortcuts'], ['about', 'i-info', 'About Solby']

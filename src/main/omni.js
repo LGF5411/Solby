@@ -58,6 +58,7 @@ const COMMANDS = [
   { id: 'settings', icon: 'i-gear', title: 'Open settings', keys: 'settings preferences options настройки параметры', run: () => C.openPage('settings') },
   { id: 'history', icon: 'i-history', title: 'Open history', keys: 'history история', run: () => C.openPage('history') },
   { id: 'favourites', icon: 'i-star', title: 'Open favourites', keys: 'favourites favorites bookmarks избранное закладки', run: () => C.openPage('favourites') },
+  { id: 'passwords', icon: 'i-key', title: 'Open passwords', keys: 'passwords logins пароли пароль логины', run: () => C.openPage('passwords') },
   { id: 'private', icon: 'i-mask', title: 'New private tab', keys: 'private incognito приватная инкогнито', run: () => C.addTab({ url: C.HOME, private: true }) },
   { id: 'match', icon: 'i-gamepad', title: 'Match mode', keys: 'match game play матч игра режим', run: () => (S.match.on ? C.exitMatch() : C.enterMatch('manual')) },
   { id: 'shot', icon: 'i-shot', title: 'Take a screenshot', keys: 'screenshot capture скриншот снимок', run: () => C.screenshot() },

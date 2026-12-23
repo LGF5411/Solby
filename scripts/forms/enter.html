@@ -1,0 +1,4 @@
+<!doctype html><meta charset="utf-8"><title>Enter</title>
+<!-- No form and no button: only Enter. -->
+<div id="box"><input id="u" placeholder="Nickname"><input id="p" type="password" placeholder="Password"></div>
+<script>document.getElementById('p').addEventListener('keydown', (e) => { if (e.key === 'Enter') fetch('/api', { method: 'POST', body: '{}' }).then(() => { document.getElementById('box').remove(); }); });</script>

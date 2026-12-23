@@ -177,3 +177,36 @@ html{scrollbar-color:color-mix(in srgb,var(--pgink) 32%,transparent) transparent
 @media (max-height:700px){.tile:nth-child(n+6){display:none}}
 [data-motion=calm] *{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
 @media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+
+/* ---------- passwords ---------- */
+.txt::placeholder{color:var(--pgsub);opacity:1}
+textarea.txt{height:auto;padding:7px 12px;font:inherit;letter-spacing:inherit;color:inherit;resize:vertical}
+.txt[aria-invalid=true]{box-shadow:0 0 0 2px var(--warn);outline-color:var(--warn)}
+[aria-busy=true]{opacity:.45!important}
+@media (hover:none){.item .act{opacity:1}}
+.foot+.card{margin-top:16px}.set .acts{display:flex;gap:8px}
+.head{display:flex;align-items:center;gap:12px;margin:0 0 16px}.head h2{flex:1;margin:0}.head .btn{margin-right:-15px}
+.head~.tools{margin:0 0 12px}
+#note:not(:empty),#form:not(:empty){margin-bottom:16px}
+#note .ic:has([href='#i-alert']),#line .ic{color:var(--warn)}
+#line .set{min-height:40px;margin-bottom:10px;border-radius:12px}#line .set[aria-pressed=true]{background:var(--pghover)}
+.acc,.deep{--col:min(210px,26vw)}
+.acc .go{gap:14px}.acc .go .cut:first-child{flex:0 0 var(--col)}.acc.on .go .cut:first-child{flex:1;font-weight:600}
+.item.again::before{content:none}.again>img,.again>.ic,.again .cut:first-child{visibility:hidden}
+.mark{flex:none;font-size:13px;color:var(--pgsub)}.mark.bad{font-weight:600;color:var(--warn)}
+.turn{flex:none;width:24px;display:flex;justify-content:center;color:var(--pgsub);transition:transform .2s var(--spring)}.on .turn{transform:rotate(180deg)}
+.deep{padding:0 8px 14px 46px}.card>.deep:first-child{padding:14px 8px 14px 16px}
+.deep+.item::before{content:'';position:absolute;left:46px;right:0;top:0;height:.5px;background:var(--pgline)}
+.deep .act,.addr .act{flex:none;width:32px;height:32px;border-radius:9px;display:flex;align-items:center;justify-content:center;color:var(--pgsub)}
+.deep .act:hover,.addr .act:hover{background:var(--pgline);color:var(--pgink)}
+.fact{padding:3px 0;display:flex;gap:4px}form .fact{margin-bottom:4px}
+.fact .k{flex:0 0 var(--col);margin-right:10px;color:var(--pgsub)}
+.fact .v{flex:1;min-width:0}.fact>span{padding:5px 0;overflow-wrap:anywhere;white-space:pre-line}form .k{padding:7px 0}form .act{margin-top:2px}
+.fact .pw,.fact [name=pass][type=text]{font:15px/1.5 'Cascadia Mono',Consolas,'DejaVu Sans Mono',monospace;letter-spacing:0}.fact .pw{white-space:pre-wrap;word-break:break-all}
+.pw .d{font-weight:700;color:var(--btn)}.pw .s{border-radius:4px;background:var(--pgline)}
+.why{margin:6px 0 8px;font-size:13px;line-height:1.45;color:var(--warn)}.why:empty{margin:0}
+form .why{margin-left:calc(var(--col) + 14px)}h3 .why,.fact .when{font-size:13px;font-weight:400;color:var(--pgsub)}h3 .why{margin-left:10px}.fact .when{padding:8px 0}
+.more{margin-top:16px;text-align:center}
+.empty p{max-width:46ch;margin:14px auto 20px}.empty .btn{margin-left:8px;color:var(--pgink)}
+.bring{padding:16px}.bring ol{margin:16px 0;padding-left:22px}.bring li{padding:4px 0 4px 6px}.bring li::marker{color:var(--pgsub)}
+.addr{display:flex;align-items:center;gap:4px}.addr code{font:14px 'Cascadia Mono',Consolas,'DejaVu Sans Mono',monospace;user-select:all;overflow-wrap:anywhere}

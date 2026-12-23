@@ -57,6 +57,8 @@
 - обновления → `src/main/updater.js`; установщик → `build/installer.nsh`, `installer-stage.nsh`; проверка на Windows → `scripts/try-installed.ps1`; проверка вышедшего релиза → `scripts/try-published.ps1` (`published.yml`)
 
 ## Журнал (новое сверху)
+- 2026-12-23 ! изм пароли, 0.3.0 в ветке `claude/solby-0.3`: vault.js (файл), forms.js (поля), hello.js (Windows Hello), passwords.js (связка), страница solby://passwords, карточки и ключ в адресной строке
+- 2026-12-23 ! решение владельца: 0.3 начинаем с паролей
 - 2026-12-23 ! тест ✓ релиз v0.2.0 (сборка 51283952768): 5 файлов, sha512 совпал с latest.yml; лёгкий установщик с GitHub на чистой Windows ставится за 16 с, проверка обновлений отвечает без ошибок (51285296892)
 - 2026-12-23 изм проверка вышедшего релиза после каждого выпуска (published.yml, try-published.ps1)
 - 2026-12-23 ! решение владельца: выпускаем 0.2.0, ветка `claude/solby-0.2` влита в `main`

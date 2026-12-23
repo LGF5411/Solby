@@ -1,0 +1,12 @@
+<!doctype html><meta charset="utf-8"><title>Shadow</title>
+<!-- Web components: the form is in one open shadow root, every input in another one below it. -->
+<script>
+customElements.define('my-field', class extends HTMLElement {
+  connectedCallback() { const r = this.attachShadow({ mode: 'open' }); r.innerHTML = '<style>input{padding:8px;width:240px}</style><label for="in">' + this.getAttribute('label') + '</label><br><input id="in" type="' + this.getAttribute('type') + '" name="' + this.getAttribute('name') + '">'; }
+  get value() { return this.shadowRoot.querySelector('input').value; }
+});
+customElements.define('my-login', class extends HTMLElement {
+  connectedCallback() { const r = this.attachShadow({ mode: 'open' }); r.innerHTML = '<h2>Sign in</h2><div class="rows"><my-field id="u" label="Username" type="text" name="username"></my-field><my-field id="p" label="Password" type="password" name="password"></my-field></div><div class="foot"><button id="go" type="button">Log in</button></div>'; r.getElementById('go').onclick = () => { fetch('/api', { method: 'POST', body: '{}' }).then(() => { r.innerHTML = '<p>Hello</p>'; }); }; }
+});
+</script>
+<my-login></my-login>

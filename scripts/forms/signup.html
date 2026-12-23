@@ -1,0 +1,9 @@
+<!doctype html><meta charset="utf-8"><title>Sign up</title>
+<!-- Name, address, password and its repeat, no hints for browsers. -->
+<style>label{display:block;margin:8px 0}</style>
+<form id="registration" action="/done" method="post"><h1>Create an account</h1>
+  <label>First name <input name="fname" id="fname"></label><label>Last name <input name="lname"></label>
+  <label>E-mail <input name="mail" id="u" type="text"></label>
+  <label>Password <input name="pass1" id="p" type="password" maxlength="32"></label><label>Repeat the password <input name="pass2" id="p2" type="password" maxlength="24"></label>
+  <label><input type="checkbox" id="terms"> I agree to the <a href="/done?terms">terms</a></label><button id="go">Create account</button>
+</form>

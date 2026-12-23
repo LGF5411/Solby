@@ -1,0 +1,4 @@
+<!doctype html><meta charset="utf-8"><title>Edit user</title>
+<!-- An admin panel: "user password" belongs to somebody else, so the admin's own accounts are not to be offered there. -->
+<style>p{margin:6px}</style><h1>Edit user</h1>
+<form action="/done" method="post"><p>User name <input id="u" name="user[login]" value="maria"></p><p>E-mail <input name="user[email]" value="maria@example.com"></p><p>First name <input name="user[first_name]" value="Maria"></p><p>Department <input name="user[dept]"></p><p>User password <input id="p" type="password" name="user[password]" autocomplete="off"></p><p>Notes <textarea name="notes"></textarea></p><button id="go">Save</button></form>

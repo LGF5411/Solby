@@ -1,0 +1,14 @@
+<!doctype html><meta charset="utf-8"><title>Dialog</title>
+<!-- News site: the login lives in a window that is built only after a click, fades in and takes the caret itself. -->
+<style>dialog{border:0;padding:24px;opacity:0;transition:opacity .25s}dialog.on{opacity:1}input{display:block;padding:8px;margin:8px}</style>
+<header><a href="/done" id="logo">News</a> <button id="open">Log in</button></header><main><h1>Snow in Tallinn</h1><p>Long read.</p></main>
+<script>
+document.getElementById('open').onclick = () => {
+  const d = document.createElement('dialog');
+  d.innerHTML = '<button id="x" aria-label="Close">&times;</button><h2>Log in to read on</h2><div class="field"><input id="u" name="username" type="text" placeholder="E-mail"></div><div class="field"><input id="p" name="pwd" type="password" placeholder="Password"></div><footer><button id="go">Log in</button></footer>';
+  document.body.append(d); d.showModal();
+  d.querySelector('#x').onclick = () => d.remove();
+  d.querySelector('#go').onclick = () => { fetch('/api', { method: 'POST', body: '{}' }).then(() => d.remove()); };
+  requestAnimationFrame(() => { d.classList.add('on'); d.querySelector('#u').focus(); });
+};
+</script>

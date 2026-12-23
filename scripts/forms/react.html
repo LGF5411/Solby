@@ -1,0 +1,23 @@
+<!doctype html><meta charset="utf-8"><title>React</title>
+<!-- A controlled form as React runs it: no <form>, the value property of every input is wrapped, state is written back after every event, sent with fetch, gone after success. -->
+<style>input,button{padding:8px;margin:6px;display:block}</style>
+<div id="root"></div>
+<script>
+const state = { login: '', secret: '' };
+const root = document.getElementById('root');
+root.innerHTML = '<div class="css-1q8x"><h2>Welcome back</h2><div class="css-a1"><input id="u" name="login" type="text" placeholder="Email or username"></div><div class="css-a1"><input id="p" name="secret" type="password" placeholder="Password"></div><button id="go" type="button" disabled>Continue</button></div>';
+const proto = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+root.querySelectorAll('input').forEach((node) => {
+  let current = '' + node.value;
+  Object.defineProperty(node, 'value', { configurable: true, get() { return proto.get.call(this); }, set(v) { current = '' + v; proto.set.call(this, v); } });
+  node._valueTracker = { getValue: () => current, setValue: (v) => { current = '' + v; } };
+});
+const render = () => { root.querySelectorAll('input').forEach((n) => { if (n.value !== state[n.name]) n.value = state[n.name]; }); const b = document.getElementById('go'); if (b) b.disabled = !(state.login && state.secret); };
+window.changes = [];
+for (const type of ['input', 'change']) root.addEventListener(type, (e) => {
+  const t = e.target._valueTracker, next = e.target.value;
+  if (t.getValue() !== next) { t.setValue(next); state[e.target.name] = next; changes.push(e.target.name); }
+  render();
+});
+document.getElementById('go').onclick = async () => { window.sent = Object.assign({}, state); await fetch('/api', { method: 'POST', body: JSON.stringify(state) }); root.innerHTML = '<h1>Your feed</h1>'; };
+</script>

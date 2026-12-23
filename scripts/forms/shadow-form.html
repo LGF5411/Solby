@@ -1,0 +1,8 @@
+<!doctype html><meta charset="utf-8"><title>Shadow form</title>
+<!-- A whole classic form inside the shadow root of a plain <div>: its submit event never leaves that root. -->
+<div id="host"></div>
+<script>
+const r = document.getElementById('host').attachShadow({ mode: 'open' });
+r.innerHTML = '<form id="f"><input id="u" name="user" placeholder="Login"><input id="p" type="password" name="pw" placeholder="Password"><input id="go" type="submit" value="Sign in"></form>';
+r.getElementById('f').addEventListener('submit', (e) => { e.preventDefault(); r.innerHTML = 'ok'; });
+</script>

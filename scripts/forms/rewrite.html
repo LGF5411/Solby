@@ -1,0 +1,4 @@
+<!doctype html><meta charset="utf-8"><title>Rewrite</title>
+<!-- A page that writes itself anew after loading: document.open() takes away every listener that was on it. -->
+<p>Loading…</p>
+<script>addEventListener('load', () => setTimeout(() => { document.open(); document.write('<title>Written</title><form action="/done" method="post"><input id="u" name="login"><input id="p" name="password" type="password"><button id="go">Log in</button></form>'); document.close(); }, 100));</script>

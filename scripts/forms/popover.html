@@ -1,0 +1,7 @@
+<!doctype html><meta charset="utf-8"><title>Popover</title>
+<!-- The login is in the page from the start, display:none, and only a class changes: nothing is added to the page. -->
+<style>#box{display:none;padding:12px;background:#eee;width:300px}#box.open{display:block}</style>
+<nav><button id="open">Account</button></nav>
+<div id="box"><form action="/done" method="post"><input id="u" name="login" placeholder="Login"><input id="p" name="pass" type="password" placeholder="Password"><button id="go">Enter</button></form></div>
+<p style="height:300px" id="blank">Text</p>
+<script>document.getElementById('open').onclick = () => document.getElementById('box').classList.toggle('open'); document.getElementById('blank').onclick = () => document.getElementById('box').classList.remove('open');</script>

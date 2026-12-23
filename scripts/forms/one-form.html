@@ -1,0 +1,7 @@
+<!doctype html><meta charset="utf-8"><title>One form</title>
+<!-- An ASP.NET shop: sign-in and sign-up side by side, and one <form> around both and forty links. -->
+<style>.col{float:left;width:300px;margin:20px}input{display:block;margin:8px 0;padding:6px}</style>
+<form id="form1" action="/done" method="post"><nav id="nav"></nav><textarea name="g-recaptcha-response" style="display:none"></textarea>
+<div class="col"><h3>I am a customer</h3><input id="u" name="ctl00$email1" placeholder="E-mail"><input id="p" name="ctl00$pass1" type="password" placeholder="Password"><input type="submit" id="go" value="Sign in"></div>
+<div class="col"><h3>New here?</h3><input id="u2" name="ctl00$email2" placeholder="E-mail"><input id="p2" name="ctl00$pass2" type="password" placeholder="Password"><input id="p3" name="ctl00$pass3" type="password" placeholder="Confirm password"><input type="submit" id="go2" value="Create account"></div></form>
+<script>document.getElementById('nav').innerHTML = '<a href="/done?x">Boots</a> '.repeat(45);</script>

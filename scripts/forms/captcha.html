@@ -1,0 +1,4 @@
+<!doctype html><meta charset="utf-8"><title>Captcha</title>
+<!-- The click is stopped; two seconds later the captcha is happy and the page sends the form itself. -->
+<form id="f" action="/done" method="post"><input id="u" name="email" type="email"><input id="p" name="password" type="password"><button id="go">Log in</button></form>
+<script>document.getElementById('go').onclick = (e) => { e.preventDefault(); setTimeout(() => document.getElementById('f').requestSubmit(), 1200); };</script>

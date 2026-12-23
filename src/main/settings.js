@@ -36,6 +36,7 @@ const DEFAULTS = {
   matchAuto: true, matchDeep: false, memLimit: 0,
   sleepOn: true, neverSleep: [], rest: true, lastRest: 0,
   dlDir: '', dlAsk: false,
+  savePass: true, fillPass: true, pwChecked: 0,
   hiddenSites: [], today: { date: '', ads: 0, trk: 0 }, welcomed: false
 };
 
@@ -57,7 +58,7 @@ const RULES = {
   clock: oneOf('big', 'small', 'off'), scene: oneOf('sky', 'plain', 'image'), showDetails: bool, showSites: bool, showFavs: bool,
   quietOn: bool, support: hosts, allowHosts: hosts, httpHosts: hosts, popHosts: hosts, neverSleep: hosts,
   guard: oneOf('calm', 'balanced', 'strict'), danger: bool, httpsFirst: bool,
-  matchAuto: bool, matchDeep: bool, memLimit: oneOf(0, 1024, 2048, 4096, 8192), sleepOn: bool, rest: bool, dlAsk: bool, welcomed: bool
+  matchAuto: bool, matchDeep: bool, memLimit: oneOf(0, 1024, 2048, 4096, 8192), sleepOn: bool, rest: bool, dlAsk: bool, welcomed: bool, savePass: bool, fillPass: bool
 };
 
 // Accent colours; the actual shades live in renderer/theme.js.
@@ -79,6 +80,7 @@ function normalise(data) {
   if (!SPACES.includes(out.space)) out.space = 'home';
   for (const k of ['sites', 'perms', 'zooms']) if (!out[k] || typeof out[k] !== 'object' || Array.isArray(out[k])) out[k] = {};
   if (!Array.isArray(out.hiddenSites)) out.hiddenSites = [];
+  if (!Number.isFinite(out.pwChecked)) out.pwChecked = 0;
   if (typeof out.dlDir !== 'string') out.dlDir = '';
   if (typeof out.image !== 'string') out.image = '';
   if (!out.today || typeof out.today !== 'object') out.today = { date: '', ads: 0, trk: 0 };

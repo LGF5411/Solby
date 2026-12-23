@@ -1,0 +1,5 @@
+<!doctype html><meta charset="utf-8"><title>Key by key</title>
+<!-- A stubborn old page: the button wakes up on keyup only, the name is read on change, the check runs on blur. -->
+<form action="/done" method="post"><input id="u" name="user"><input id="p" name="password" type="password"><button id="go" disabled>Log in</button></form>
+<script>window.seen = []; const p = document.getElementById('p'), u = document.getElementById('u');
+p.addEventListener('keyup', () => { document.getElementById('go').disabled = !p.value; seen.push('keyup'); }); u.addEventListener('change', () => seen.push('change ' + u.value)); u.addEventListener('blur', () => seen.push('blur'));</script>

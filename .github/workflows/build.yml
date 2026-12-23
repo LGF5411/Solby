@@ -40,6 +40,11 @@ jobs:
       - name: Check
         run: npm run check
 
+      # Calls into Windows by hand (koffi): a wrong one would close the whole browser, so they run here for real.
+      - name: Windows Hello and the private copy
+        run: npx electron scripts/try-hello.js hello.json
+        continue-on-error: true
+
       - name: Walk through the live browser
         run: npm run smoke
         env:

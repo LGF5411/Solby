@@ -1,5 +1,5 @@
 'use strict';
-// What Solby's own pages (solby://today, settings, history, favourites, error, blocked) may ask for and do.
+// What Solby's own pages (solby://today, settings, history, favourites, passwords, error, blocked) may ask for and do.
 // Every page has its own short list; nothing else gets through, and web pages can't reach this at all.
 const { ipcMain, dialog, app } = require('electron');
 const fs = require('fs');
@@ -166,12 +166,15 @@ const ALLOW = {
   today: ['today', 'set', 'import', 'pickImage', 'focus', 'go', 'hide', 'yesterday', 'open', 'welcomed'],
   error: ['info', 'retry', 'proceed'],
   blocked: ['info'],
-  settings: Object.keys(ASK).concat(Object.keys(TELL)),
+  settings: Object.keys(ASK).concat(Object.keys(TELL), 'bringPasswords'), // the passwords themselves only on their own page
   history: ['settings', 'history', 'historyRemove', 'go', 'open'],
+  passwords: ['settings', 'set', 'go', 'open', 'pwList', 'pwShow', 'pwCopy', 'pwSave', 'pwMake', 'pwImport', 'pwImportDone', 'pwExport', 'pwCheck', 'pwWipe', 'pwRemove', 'pwNeverRemove'],
   favourites: ['settings', 'favs', 'import', 'importFile', 'exportFile', 'favAdd', 'favEdit', 'favMove', 'favRemove', 'go', 'open']
 };
 
 function setupPages() {
+  Object.assign(ASK, C.pwPage.ask);
+  Object.assign(TELL, C.pwPage.tell);
   const who = (e, what) => {
     const f = e.senderFrame;
     if (!f || f.parent || !f.url.startsWith('solby://')) return null;

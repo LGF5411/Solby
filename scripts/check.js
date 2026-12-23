@@ -168,6 +168,9 @@ ok(H2.rows()[0].u === 'https://a.com/' && H2.rows()[0].v === 2 && H2.rows()[0].s
 fs.rmSync(tmp, { recursive: true, force: true });
 ok(tl.top(H.rows(), { space: 'work' }).length === 1 && tl.top([], { space: 'play', starters: true }).length === 5, 'each space has its own sites, a new one has something to start with');
 
+console.log('Passwords');
+require('./check-vault')(ok);
+
 console.log('Words');
 const { phrases } = require('./strings');
 const I18N = require('../src/renderer/i18n');

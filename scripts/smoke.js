@@ -1,6 +1,6 @@
 'use strict';
 // npm run smoke — opens Solby with throwaway profiles, walks through it (scripts/walk/*.js) and reports what works.
-// Each part runs in its own browser, side by side. On Linux with ImageMagick the first part also saves pictures to
+// Each part runs in its own browser, side by side. On Linux with ImageMagick the parts with screens and passwords also save pictures to
 // ./smoke-shots; without a screen every part gets its own virtual one (xvfb-run).
 const { spawn } = require('child_process');
 const fs = require('fs');
@@ -17,7 +17,7 @@ if (shots) fs.mkdirSync(shots, { recursive: true });
 const run = (part) => new Promise((done) => {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'solby-smoke-'));
   const report = path.join(profile, 'walk.json');
-  const env = Object.assign({}, process.env, { SOLBY_DEV: path.join(__dirname, 'walk.js'), SOLBY_PART: part, SOLBY_USERDATA: profile, SOLBY_OUT: report, SOLBY_SHOTS: /screens/.test(part) ? shots : '' });
+  const env = Object.assign({}, process.env, { SOLBY_DEV: path.join(__dirname, 'walk.js'), SOLBY_PART: part, SOLBY_USERDATA: profile, SOLBY_OUT: report, SOLBY_SHOTS: /screens|passwords/.test(part) ? shots : '' });
   const net = /net/.test(part);
   if (net) Object.assign(env, { SOLBY_SMOKE: '1', SOLBY_SIGNIN_TEST: 'accounts.solby-test.com' });
   if (net) env.NO_PROXY = env.no_proxy = [env.NO_PROXY || env.no_proxy, '.solby-test.com'].filter(Boolean).join(',');

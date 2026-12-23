@@ -1,0 +1,500 @@
+'use strict';
+// Passwords: suggests a saved one under the field, offers to save after a sign-in, makes strong ones, keeps the list.
+// vault.js keeps the file, preload/forms.js looks at the fields, the cards are drawn by the overlay.
+// A page never gets a password by itself: one goes out only to the exact frame the person chose it for, and only if
+// that frame's address (as the browser sees it, not as the page says) is allowed to have it.
+const { ipcMain, BrowserWindow, Menu, clipboard, dialog, app, safeStorage, powerMonitor } = require('electron');
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
+const C = require('./ctx');
+const hello = require('./hello');
+const { Vault, generate, strength, parseCsv, toCsv, decode } = require('./vault');
+const { S } = C;
+
+const FORGET = 5 * 60000; // a password that was typed but neither saved nor refused
+const FOLD = 45000; // the "Save?" card steps aside into the key in the address bar
+const TRUST = 5 * 60000; // Windows recognised the person: no second question for a while
+const CLIP = 60000;
+
+let V = null;
+let at = null; // the field in use: { t, f, origin, wc, pop, key, kind, rect, text, filled, by, off, max }
+let mute = { key: '', until: 0 }; // no card under this field for a while: just filled or closed with Esc
+let seq = 0;
+
+const str = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
+const num = (v) => (Number.isFinite(v) ? v : 0);
+const on = (key) => C.settings.data[key] !== false;
+const usable = () => V && V.state !== 'off';
+const bag = (t) => t.pw || (t.pw = { forms: new Map(), name: null, left: null, made: null, used: null });
+
+// ---------- who is talking ----------
+const wired = new WeakSet();
+function who(e) {
+  const f = e.senderFrame;
+  const origin = f && /^https?:\/\//.test(f.origin || '') ? f.origin : '';
+  const p = C.popups.get(e.sender.id);
+  const t = p ? p.tab : C.byWc.get(e.sender.id);
+  if (!origin || !t || !S.tabs.includes(t)) return null;
+  if (!wired.has(e.sender)) wire(e.sender, t);
+  return { t, f, origin, wc: e.sender, pop: p ? BrowserWindow.fromWebContents(e.sender) : null, key: e.sender.id + ':' + f.processId + ':' + f.routingId };
+}
+const gone = (f) => { try { return f.isDestroyed() || f.detached; } catch (e) { return true; } };
+
+function wire(wc, t) {
+  wired.add(wc);
+  const id = wc.id + ':';
+  const clear = () => { for (const k of bag(t).forms.keys()) if (k.startsWith(id)) bag(t).forms.delete(k); if (at && at.wc === wc) drop(); later(t); };
+  wc.on('did-navigate', clear);
+  wc.on('did-stop-loading', () => later(t));
+  wc.once('destroyed', clear); // a sign-in window that did its job
+}
+
+// ---------- the card under a field ----------
+// Where the field is in Solby's window. Frames inside a page know their place only after a mouse press.
+function spot(a) {
+  const z = a.wc.getZoomFactor();
+  const r = { x: a.rect.x * z, y: a.rect.y * z, w: a.rect.w * z, h: a.rect.h * z };
+  const b = a.t.view.getBounds();
+  if (!a.f.parent) { r.x += b.x; r.y += b.y; } else if (a.off) { const c = C.win.getContentBounds(); r.x += a.off.x - c.x; r.y += a.off.y - c.y; } else return null;
+  return r.x + r.w > b.x && r.x < b.x + b.width && r.y + r.h > b.y && r.y + r.h < b.y + b.height ? r : null;
+}
+
+function choices(a) {
+  if (!on('fillPass')) return [];
+  const typed = a.kind === 'user' ? a.text.trim().toLowerCase() : '';
+  const list = V.find(a.origin + '/').filter((x) => !typed || x.user.toLowerCase().includes(typed));
+  // The name is already there in full: nothing to suggest, unless the person clicks into the field to choose another.
+  if (typed && a.by !== 'click' && list.some((x) => x.user.toLowerCase() === typed)) return [];
+  return typed && a.by === 'click' && list.some((x) => x.user.toLowerCase() === typed) ? V.find(a.origin + '/') : list;
+}
+
+function card(a) {
+  if (!a || a.t.id !== S.active || a.t.blocked || a.t.error) return null;
+  if (mute.key === a.key && C.now() < mute.until) return null;
+  if (a.kind !== 'user' && a.filled) return null;
+  const make = a.kind === 'new' && a.by !== 'page' && on('savePass') && !a.t.private;
+  const items = choices(a);
+  if (!items.length && !make) return null;
+  const old = S.pwCard;
+  const pass = !make ? '' : old && old.pass && old.key === a.key && old.max === a.max ? old.pass : generate({ max: a.max });
+  const host = C.hostOf(a.origin);
+  return {
+    key: a.key, tabId: a.t.id, max: a.max, at: spot(a), pass, open: /^http:/.test(a.origin) && !/^(localhost|127\.)/.test(host),
+    // A sign-in frame of another site says whose it is; a sibling address (id.site.com for www.site.com) is named too.
+    host: a.f.parent && C.siteOf(a.origin) !== C.siteOf(a.t.url) ? host : '',
+    items: items.slice(0, 20).map((x) => ({ id: x.id, user: x.user, host: x.exact ? '' : C.hostOf(x.origin) }))
+  };
+}
+
+function offer() {
+  if (at && at.pop) { popMenu(at); return; }
+  const next = card(at);
+  if (JSON.stringify(next) === JSON.stringify(S.pwCard || null)) return;
+  S.pwCard = next;
+  C.broadcast();
+}
+
+function drop() {
+  at = null;
+  if (S.pwCard) { S.pwCard = null; C.broadcast(); }
+}
+
+// Esc, or a choice made: this field stays quiet until the person leaves it or clicks into it again.
+function dismiss(ms) {
+  if (at) mute = { key: at.key, until: ms ? C.now() + ms : Infinity };
+  if (S.pwCard) { S.pwCard = null; C.broadcast(); }
+}
+
+// A small sign-in window has no overlay of Solby's; there a click into an empty field opens a system menu.
+function popMenu(a) {
+  if (a.by !== 'click' || a.text || a.filled || !C.alive(a.pop) || a.f.parent) return;
+  const items = choices(a);
+  if (!items.length) return;
+  const z = a.wc.getZoomFactor();
+  Menu.buildFromTemplate(items.slice(0, 20).map((x) => ({ label: x.user || C.t('No name'), sublabel: x.exact ? undefined : C.hostOf(x.origin), click: () => fill(a, x.id) })).concat([{ type: 'separator' }, { label: C.t('All passwords'), click: () => { C.win.focus(); C.openPage('passwords'); } }]))
+    .popup({ window: a.pop, x: Math.round(a.rect.x * z), y: Math.round((a.rect.y + a.rect.h) * z) + 2 });
+}
+
+// The one place where a saved password leaves for a page.
+function fill(w, id) {
+  const x = V.find(w.origin + '/').find((y) => y.id === id);
+  if (!x || gone(w.f) || w.f.origin !== w.origin) return false;
+  w.f.send('pw:fill', { origin: w.origin, user: x.user || null, pass: V.secret(id) });
+  bag(w.t).used = { id, origin: w.origin };
+  mute = { key: w.key, until: C.now() + 1500 };
+  S.pwCard = null;
+  if (!w.pop) C.focusPage();
+  C.broadcast();
+  return true;
+}
+
+// A new password is written down before the site gets it: whatever happens to the page, it is not lost.
+function make() {
+  const c = S.pwCard, a = at;
+  if (!c || !c.pass || !a || gone(a.f) || a.f.origin !== a.origin) return;
+  // An entry of its own: put() could take a nameless one, an old router for example, for the same account.
+  try { bag(a.t).made = { id: V.change(() => V.add({ origin: a.origin, pass: c.pass })), origin: a.origin, pass: c.pass }; } catch (e) { failed(); return; }
+  a.f.send('pw:new', { origin: a.origin, pass: c.pass });
+  dismiss(1500);
+  C.focusPage();
+  C.toast(C.t('Strong password is in place and saved'), 'i-key');
+}
+
+const failed = () => C.toast(C.t('The password could not be saved'), 'i-alert');
+
+// ---------- after a sign-in ----------
+// What was sent waits until the site lets the person in: a wrong password is not worth keeping.
+function sent(w, m) {
+  const pass = str(m.pass, 4000);
+  const b = bag(w.t);
+  if (!pass) return;
+  const recent = b.name && C.now() - b.name.at < 10 * 60000 && b.name.site === C.siteOf(w.origin) ? b.name.user : '';
+  const user = str(m.user, 400).trim() || recent;
+  const old = str(m.old, 4000);
+  if (w.t.private || !usable()) return;
+  const is = V.look({ origin: w.origin, user, pass, old });
+  if (!is) return;
+  try {
+    // Solby made this one and has it already; now it is known whose it is.
+    if (b.made && b.made.pass === pass && b.made.origin === w.origin && V.get(b.made.id)) {
+      const it = b.made;
+      b.made = null;
+      const prev = old && V.find(w.origin + '/').find((x) => x.exact && x.id !== it.id && V.secret(x.id) === old && (!user || x.user === user));
+      const id = prev ? V.edit(prev.id, { pass }) && prev.id : (V.put({ origin: w.origin, user, pass }) || {}).id;
+      if (id && id !== it.id) V.remove(it.id); // only once the password is safe under its name
+      C.refreshPages();
+      return;
+    }
+  } catch (e) { failed(); return; }
+  if (is.kind === 'same') { V.touch(is.id); b.left = null; C.broadcast(); return; }
+  if (!on('savePass') || V.never(w.origin)) return;
+  const names = V.find(w.origin + '/').filter((x) => x.exact).map((x) => x.user);
+  b.left = { id: ++seq, origin: w.origin, user: user || (is.id ? V.get(is.id).user : '') || (names.length === 1 ? names[0] : ''), pass, old, at: C.now(), state: 'wait' };
+  later(w.t);
+}
+
+function later(t) {
+  if (!t.pw || !t.pw.left) return;
+  clearTimeout(t.pw.timer);
+  t.pw.timer = setTimeout(() => judge(t), 900);
+}
+
+function judge(t) {
+  const b = t.pw;
+  const left = b && b.left;
+  if (!left || !S.tabs.includes(t)) return;
+  const age = C.now() - left.at;
+  if (age > FORGET) { b.left = null; C.broadcast(); return; }
+  if (left.state === 'wait') {
+    if (t.loading && age < 20000) { later(t); return; }
+    for (const [k, x] of b.forms) if (gone(x.f)) b.forms.delete(k);
+    const site = C.siteOf(left.origin);
+    // The site still asks for a password: most likely it was wrong. The key in the address bar can save it anyway.
+    if (![...b.forms.values()].some((x) => x.pass && C.siteOf(x.origin) === site)) { left.state = 'ask'; left.shown = C.now(); }
+  } else if (left.state === 'ask' && C.now() - left.shown > FOLD && !C.overlay.webContents.isFocused()) left.state = 'folded';
+  C.broadcast();
+  clearTimeout(b.timer);
+  b.timer = setTimeout(() => judge(t), left.state === 'wait' ? 5000 : 15000);
+}
+
+const asking = (t) => (t && t.pw && t.pw.left && t.pw.left.state === 'ask' ? t.pw.left : null);
+
+function saveCard(t) {
+  const x = asking(t);
+  if (!x) return null;
+  const known = V.find(x.origin + '/').filter((y) => y.exact);
+  return { id: x.id, host: C.hostOf(x.origin), user: x.user, known: known.map((y) => y.user), open: /^http:/.test(x.origin) };
+}
+
+function decide(d) {
+  const t = C.activeTab();
+  const x = t && t.pw && t.pw.left;
+  if (!x || x.id !== d.id) return;
+  if (d.act === 'save') {
+    const user = str(d.user, 400).trim();
+    try { const r = V.put({ origin: x.origin, user, pass: x.pass, old: x.old }); C.toast(r.kind === 'changed' ? C.t('Password updated') : C.t('Password saved'), 'i-key', { label: C.t('Show all'), run: () => C.openPage('passwords') }); } catch (e) { failed(); return; }
+  } else if (d.act === 'never') {
+    V.neverAdd(x.origin);
+    C.toast(C.t('Solby will not ask about passwords on {host}', { host: C.hostOf(x.origin) }), 'i-key', { label: C.t('Undo'), run: () => { V.neverRemove(x.origin); C.refreshPages(); } });
+  }
+  t.pw.left = null;
+  C.focusPage();
+  C.refreshPages();
+  C.broadcast();
+}
+
+// ---------- the key in the address bar ----------
+function keyInfo(t) {
+  const b = t && t.pw;
+  if (!b || !usable() || t.blocked || t.error) return null;
+  if (b.left && (b.left.state !== 'wait' || C.now() - b.left.at > 2500)) return { ask: true, n: 0 };
+  const f = formOf(t);
+  const n = f && on('fillPass') ? V.find(f.origin + '/').length : 0;
+  return n ? { ask: false, n } : null;
+}
+
+// The page's own form first, then the frames in it.
+function formOf(t) {
+  const list = t && t.pw ? [...t.pw.forms.values()].filter((x) => !gone(x.f) && (x.pass || x.user)) : [];
+  return list.find((x) => !x.f.parent && x.pass) || list.find((x) => x.pass) || list.find((x) => !x.f.parent) || list[0] || null;
+}
+
+function openKeys() {
+  const t = C.activeTab();
+  if (!t || !t.pw) return;
+  if (t.pw.left) { t.pw.left.state = 'ask'; t.pw.left.shown = C.now(); S.pop = null; later(t); C.broadcast(); return; }
+  const f = formOf(t);
+  if (!f) return;
+  C.openPop('keys', S.anchors.key, { host: C.hostOf(f.origin), items: V.find(f.origin + '/').slice(0, 50).map((x) => ({ id: x.id, user: x.user, host: x.exact ? '' : C.hostOf(x.origin) })) });
+}
+
+function fromCard(d) {
+  if (!d || !usable()) return;
+  const t = C.activeTab();
+  if (d.act === 'keys') openKeys();
+  else if (d.act === 'save' || d.act === 'never' || d.act === 'later') decide(d);
+  else if (d.act === 'peek') { const x = asking(t); if (x && x.id === d.id) C.overlay.webContents.send('pw-peek', { id: x.id, pass: x.pass }); }
+  else if (d.act === 'make') make();
+  else if (d.act === 'again') { if (S.pwCard && at) { S.pwCard = Object.assign({}, S.pwCard, { pass: generate({ max: at.max }) }); C.broadcast(); } }
+  else if (d.act === 'all') { S.pwCard = null; C.openPage('passwords'); }
+  else if (d.act === 'pick') {
+    const inPop = S.pop && S.pop.kind === 'keys';
+    const w = inPop ? formOf(t) : at;
+    if (inPop) S.pop = null;
+    if (w) fill(w, Number(d.id)); else C.broadcast();
+  } else if (d.act === 'copy') copy(Number(d.id), 'pass').then((ok) => { if (ok) { C.closePop(); C.toast(C.t('Password copied. Solby will wipe it from the clipboard in a minute'), 'i-copy'); } });
+}
+
+// The right-click menu of a field.
+function menuItems(t, wc, p) {
+  if (!usable() || !p.isEditable || !/^input-(password|text|email|telephone|number|url)$/.test(p.formControlType || '') || !p.frame) return [];
+  const origin = /^https?:\/\//.test(p.frame.origin || '') ? p.frame.origin : '';
+  if (!origin) return [];
+  const w = { t, f: p.frame, origin, wc, pop: null, key: wc.id + ':' + p.frame.processId + ':' + p.frame.routingId };
+  const list = V.find(origin + '/').slice(0, 20);
+  const secret = p.formControlType === 'input-password';
+  if (!list.length && !secret) return [];
+  const out = [];
+  if (list.length) out.push({ label: C.t('Fill in a saved password'), submenu: list.map((x) => ({ label: x.user || C.t('No name'), sublabel: x.exact ? undefined : C.hostOf(x.origin), click: () => fill(w, x.id) })) });
+  if (secret && !t.private) out.push({ label: C.t('Make a strong password'), click: () => { at = Object.assign({ kind: 'new', rect: { x: p.x, y: p.y, w: 1, h: 1 }, text: '', filled: false, by: 'click', off: null, max: 0 }, w); S.pwCard = { pass: generate({ max: 0 }) }; make(); } });
+  out.push({ label: C.t('All passwords'), click: () => C.openPage('passwords') }, { type: 'separator' });
+  return out;
+}
+
+// ---------- who is at the computer ----------
+let openUntil = 0;
+async function itsMe() {
+  if (C.now() < openUntil) return true;
+  const r = await hello.ask(C.win, C.t('Solby wants to show your passwords'));
+  if (r === 'no') return false;
+  if (r === 'ok') openUntil = C.now() + TRUST;
+  return true; // 'none': no face, finger or PIN is set up. The person is signed in to Windows, and that has to be enough
+}
+const lock = () => { openUntil = 0; };
+
+// ---------- clipboard ----------
+let clip = null; // { text, seq, timer }
+async function copy(id, what) {
+  const x = V.get(id);
+  if (!x) return false;
+  if (what === 'user') { await clipboard.writeText(x.user); return true; }
+  if (!(await itsMe())) return false;
+  const text = V.secret(id);
+  if (!hello.copySecret(text)) await clipboard.writeText(text);
+  if (clip) clearTimeout(clip.timer);
+  clip = { text, seq: hello.clipboardSeq(), timer: setTimeout(wipeClip, CLIP) };
+  return true;
+}
+// Only what Solby put there: something copied since then stays.
+async function wipeClip() {
+  const c = clip;
+  clip = null;
+  if (!c) return;
+  clearTimeout(c.timer);
+  if (c.seq ? hello.clipboardSeq() === c.seq : (await Promise.resolve(clipboard.readText()).catch(() => '')) === c.text) clipboard.clear();
+}
+
+// ---------- the page solby://passwords ----------
+function icons() {
+  const by = new Map();
+  for (const x of C.hist.by.values()) { if (!x.f) continue; const h = C.hostOf(x.u); if (h) by.set(h, x.f); }
+  return (host) => by.get(host) || by.get('www.' + host) || by.get(host.replace(/^www\./, '')) || null;
+}
+
+async function pwList() {
+  const h = V.health();
+  const weak = new Set(h.weak);
+  const mates = new Map();
+  h.reused.forEach((g) => g.forEach((id) => mates.set(id, g.length - 1)));
+  const icon = icons();
+  return {
+    state: V.state, save: on('savePass'), fill: on('fillPass'), hello: (await hello.available()) === 'yes', checked: C.settings.data.pwChecked || 0, never: V.nevers(),
+    items: V.list().map((x) => { const host = C.hostOf(x.origin); return { id: x.id, origin: x.origin, host, user: x.user, note: x.note || '', icon: icon(host), made: x.made, changed: x.changed, used: x.used, uses: x.uses, weak: weak.has(x.id), reused: mates.get(x.id) || 0, leaked: !!x.leaked }; })
+  };
+}
+
+async function pwSave(d) {
+  if (!d) return { ok: false, why: 'empty' };
+  let origin = '';
+  const u = str(d.url, 2000).trim();
+  try { const x = new URL(/^https?:\/\//i.test(u) ? u : 'https://' + u); if (x.hostname) origin = x.origin; } catch (e) { /* not an address */ }
+  if (!origin) return { ok: false, why: 'address' };
+  const user = str(d.user, 400).trim(), pass = str(d.pass, 4000), note = str(d.note, 4000), id = Number(d.id) || 0;
+  if (!id && !pass) return { ok: false, why: 'empty' };
+  if (V.twin(origin, user, id)) return { ok: false, why: 'twin' };
+  // Someone who may change the address could also send the password to a site of their own.
+  if (id && !(await itsMe())) return { ok: false, why: 'denied' };
+  try {
+    if (id) return { ok: V.edit(id, Object.assign({ origin, user, note }, pass ? { pass } : {})), id, kind: 'changed' };
+    const r = V.put({ origin, user, pass, note });
+    return { ok: true, id: r.id, kind: r.kind };
+  } catch (e) { return { ok: false, why: 'disk' }; }
+}
+
+function pwRemove(id) {
+  const token = V.remove(Number(id));
+  if (!token) return;
+  C.toast(C.t('Password removed'), 'i-trash', { label: C.t('Undo'), run: () => { V.restore(token); C.refreshPages(); } });
+  C.refreshPages();
+}
+
+let brought = ''; // the file the last import came from: it holds every password in the open
+async function pwImport() {
+  const r = await dialog.showOpenDialog(C.win, { properties: ['openFile'], filters: [{ name: 'CSV', extensions: ['csv', 'txt', 'tsv'] }] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  try {
+    if ((await fs.promises.stat(r.filePaths[0])).size > 60 * 1048576) return { error: true };
+    const got = parseCsv(decode(await fs.promises.readFile(r.filePaths[0])));
+    if (!got.rows.length) return { error: true };
+    const done = V.importRows(got.rows);
+    brought = r.filePaths[0];
+    C.refreshPages();
+    // left: passwords of phone apps and Wi-Fi, codes: keys of one-time codes. They are only in the file, so it is not offered for deletion lightly.
+    return Object.assign(done, { skipped: done.skipped + got.skipped, only: got.left + got.codes, kind: got.kind, file: path.basename(brought) });
+  } catch (e) { console.error('[passwords] import', e.code || e.name); return { error: true }; }
+}
+async function pwImportDone(yes) {
+  const f = brought;
+  brought = '';
+  if (!yes || !f) return false;
+  return fs.promises.unlink(f).then(() => true, () => false); // past the bin on purpose: the bin keeps files for weeks
+}
+
+async function pwExport() {
+  if (!(await itsMe())) return false;
+  const r = await dialog.showSaveDialog(C.win, { defaultPath: path.join(app.getPath('documents'), 'solby-passwords.csv'), filters: [{ name: 'CSV', extensions: ['csv'] }] });
+  if (r.canceled || !r.filePath) return null;
+  await fs.promises.writeFile(r.filePath, toCsv(V.all()), { mode: 0o600 });
+  return true;
+}
+
+// Only the first five characters of a fingerprint leave the computer; the answer lists hundreds, the match is found here.
+async function pwCheck() {
+  const sums = new Map(); // fingerprint → ids
+  const was = new Map(V.list().map((x) => [x.id, x.changed]));
+  for (const x of V.list()) { const h = crypto.createHash('sha1').update(V.secret(x.id), 'utf8').digest('hex').toUpperCase(); sums.set(h, (sums.get(h) || []).concat(x.id)); }
+  const heads = [...new Set([...sums.keys()].map((h) => h.slice(0, 5)))];
+  const found = {};
+  let ok = 0;
+  const get = C.pwFetch || ((u) => C.priv0().fetch(u, { headers: { 'Add-Padding': 'true' }, signal: AbortSignal.timeout(12000) }));
+  const worker = async () => {
+    for (let p = heads.pop(); p; p = heads.pop()) {
+      try {
+        const r = await get('https://api.pwnedpasswords.com/range/' + p);
+        if (!r.ok) continue;
+        ok++;
+        const bad = new Set((await r.text()).split('\n').map((l) => l.trim().split(':')).filter((l) => +l[1] > 0).map((l) => l[0]));
+        for (const [h, ids] of sums) if (h.startsWith(p)) ids.forEach((id) => { found[id] = bad.has(h.slice(5)); });
+      } catch (e) { /* no network: the next one will tell the same */ }
+    }
+  };
+  if (!sums.size) return { leaked: 0, weak: 0, reused: 0 };
+  await Promise.all(Array.from({ length: 6 }, worker));
+  if (!ok) return null;
+  for (const x of V.list()) if (x.changed !== was.get(x.id)) delete found[x.id]; // changed while the answers were on their way
+  V.setLeaked(found);
+  C.settings.data.pwChecked = C.now();
+  C.settings.save();
+  C.refreshPages();
+  const h = V.health();
+  return { leaked: V.list().filter((x) => x.leaked).length, weak: h.weak.length, reused: h.reused.reduce((a, g) => a + g.length, 0) };
+}
+
+const PAGE = {
+  ask: {
+    pwList,
+    pwShow: async (_t, id) => ((await itsMe()) ? V.secret(Number(id)) : null),
+    pwCopy: (_t, d) => (d ? copy(Number(d.id), d.what === 'user' ? 'user' : 'pass') : false),
+    pwSave: async (_t, d) => { const r = await pwSave(d); if (r.ok) C.refreshPages(); return r; },
+    pwMake: (_t, d) => generate({ max: num(d && d.max) }),
+    pwImport, pwImportDone: (_t, yes) => pwImportDone(yes === true), pwExport, pwCheck,
+    pwWipe: async () => { if (!(await itsMe())) return false; V.wipe(); C.refreshPages(); return true; }
+  },
+  tell: {
+    bringPasswords: () => C.openPage('passwords', 'bring'),
+    pwRemove: (_t, id) => pwRemove(id),
+    pwNeverRemove: (_t, o) => { V.neverRemove(String(o)); C.refreshPages(); }
+  }
+};
+
+// ---------- start ----------
+function setupPasswords() {
+  // Windows keeps the key with the person's Windows account (DPAPI). A development copy on Linux has no such place.
+  if (process.env.SOLBY_DEV && process.platform === 'linux') safeStorage.setUsePlainTextEncryption(true);
+  V = new Vault({
+    file: path.join(app.getPath('userData'), 'passwords.dat'), now: C.now,
+    seal: { ready: () => safeStorage.isEncryptionAvailable(), lock: (s) => safeStorage.encryptString(s), open: (b) => safeStorage.decryptString(b) }
+  });
+  V.load();
+  if (V.fromCopy) { try { V.save(); } catch (e) { /* the copy is still there for the next start */ } }
+  C.vault = V;
+
+  const hear = (channel, fn) => ipcMain.on(channel, (e, m) => {
+    if (!usable()) return;
+    const w = who(e);
+    if (!w) return;
+    try { fn(w, m && typeof m === 'object' ? m : {}); } catch (err) { console.error('[passwords]', channel, err.name); } // never the message: it could quote what was typed
+  });
+  hear('pw:state', (w, m) => {
+    const f = bag(w.t).forms;
+    if (m.pass || m.user) f.set(w.key, { t: w.t, f: w.f, origin: w.origin, wc: w.wc, pop: w.pop, key: w.key, pass: !!m.pass, user: !!m.user, fresh: !!m.fresh }); else f.delete(w.key);
+    later(w.t);
+    C.broadcast();
+  });
+  hear('pw:focus', (w, m) => {
+    const r = m.rect || {};
+    if (!/^(user|pass|new)$/.test(m.kind)) return;
+    at = Object.assign(w, {
+      kind: m.kind, rect: { x: num(r.x), y: num(r.y), w: num(r.w), h: num(r.h) }, text: str(m.text, 200), filled: !!m.filled, by: str(m.by, 8), max: Math.max(0, num(m.max)),
+      off: m.off && Number.isFinite(m.off.x) && Number.isFinite(m.off.y) ? { x: m.off.x, y: m.off.y } : null
+    });
+    if (m.by === 'click' && mute.until === Infinity) mute = { key: '', until: 0 }; // closed with Esc, but wanted again
+    offer();
+  });
+  hear('pw:blur', (w, m) => {
+    if (!at || at.key !== w.key) return;
+    at.left = true;
+    // away: the whole page lost the keyboard, perhaps to the card itself, so look again in a moment.
+    if (!m.away && S.pwCard) { S.pwCard = null; C.broadcast(); }
+    setTimeout(settle, m.away ? 180 : 450);
+  });
+  hear('pw:name', (w, m) => { const user = str(m.user, 400).trim(); if (user) bag(w.t).name = { user, site: C.siteOf(w.origin), at: C.now() }; });
+  hear('pw:submit', sent);
+  hear('pw:filled', (w, m) => { const u = bag(w.t).used; if (u && m.pass && u.origin === w.origin) V.touch(u.id); });
+
+  powerMonitor.on('lock-screen', lock);
+  powerMonitor.on('suspend', lock);
+  app.on('will-quit', () => { if (clip && clip.seq && hello.clipboardSeq() === clip.seq) clipboard.clear(); });
+}
+
+function settle() {
+  if (!at || !at.left || (C.overlay && C.overlay.webContents.isFocused())) return;
+  if (mute.key === at.key) mute = { key: '', until: 0 };
+  drop();
+}
+
+Object.assign(C, {
+  setupPasswords, pwKey: keyInfo, pwSaveCard: saveCard, pwDismiss: () => dismiss(), pwFold: () => { const x = asking(C.activeTab()); if (x) { x.state = 'folded'; C.focusPage(); C.broadcast(); } },
+  pwSettle: () => setTimeout(settle, 180), pwFromCard: fromCard, pwMenu: menuItems, pwPage: PAGE, pwStrength: strength
+});

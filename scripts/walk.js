@@ -42,11 +42,19 @@ module.exports = ({ C, app }) => {
     '/unload': '<title>Unload</title><input id=i><script>onbeforeunload=e=>{e.preventDefault();e.returnValue="x"}</script>',
     '/media': '<title>Film</title><body style="background:#111"><video id=v width=640 height=360 loop></video><script>const c=document.createElement("canvas");c.width=640;c.height=360;const g=c.getContext("2d");let n=0;setInterval(()=>{g.fillStyle="hsl("+(n++%360)+" 60% 40%)";g.fillRect(0,0,640,360)},40);const a=new AudioContext(),o=a.createOscillator(),d=a.createMediaStreamDestination(),q=a.createGain();q.gain.value=.05;o.connect(q);q.connect(d);o.start();const s=c.captureStream(25);d.stream.getAudioTracks().forEach(t=>s.addTrack(t));v.srcObject=s;v.play().catch(e=>document.title=e.message)</script>'
   };
+  // Sign-in pages: the answer depends on the password, as on a real site.
+  const login = (title, more) => '<title>' + title + '</title><style>body{font:16px system-ui;margin:0;display:grid;place-items:center;height:100vh;background:#eef1f6}form{background:#fff;padding:28px;border-radius:14px;display:grid;gap:10px;width:300px}input{height:38px;padding:0 10px;border:1px solid #bcc4d2;border-radius:8px}button{height:40px}</style><form method="post" action="/in"><h1>Sign in</h1>' + (more || '') + '<input name="email" type="email" id="u" autocomplete="username"><input name="pass" type="password" id="p" autocomplete="current-password"><button id="go">Sign in</button></form>';
+  Object.assign(pages, {
+    '/login': login('Login'),
+    '/signup': '<title>Sign up</title><form method="post" action="/in"><input name="email" type="email" id="u" autocomplete="username"><input name="pass" type="password" id="p" autocomplete="new-password"><input type="password" id="p2" autocomplete="new-password"><button id="go">Join</button></form>',
+    '/spa': '<title>App</title><div id="box"><input id="u" placeholder="Login"><input id="p" type="password"><div role="button" id="go" style="padding:10px;background:#ddd">Enter</div></div><script>go.onclick=()=>setTimeout(()=>{box.remove();document.title="Inside"},150)</script>'
+  });
   const files = { '/photo.jpg.exe': 'MZ test', '/setup.exe': 'MZ test', '/notes.txt': 'hello '.repeat(200) };
   const srv = http.createServer((q, r) => {
     const u = q.url.split('?')[0];
     if (files[u]) { r.setHeader('content-type', 'application/octet-stream'); r.setHeader('content-disposition', 'attachment'); r.end(files[u]); return; }
     r.setHeader('content-type', 'text/html; charset=utf-8');
+    if (u === '/in' && q.method === 'POST') { let b = ''; q.on('data', (d) => { b += d; }); q.on('end', () => r.end('<!doctype html>' + (/pass=wrong/.test(b) ? login('Login again', '<p>Wrong password</p>') : '<title>Welcome</title><h1>Welcome</h1>'))); return; }
     if (!pages[u]) r.statusCode = 404;
     r.end('<!doctype html>' + (pages[u] || '<title>404</title>'));
   });
