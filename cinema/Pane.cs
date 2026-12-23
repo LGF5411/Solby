@@ -16,6 +16,7 @@ namespace Solby.Cinema {
     readonly bool secret;
     readonly Win.WinEventProc follow; // kept alive as long as the hook
     IntPtr hook;
+    readonly Timer wake = new Timer { Interval = 200 }; // after Win+D nobody says that Solby is back, so while it is down this looks
     CoreWebView2Controller ctl;
     CoreWebView2 web;
     public CoreWebView2 Web => web;
@@ -39,6 +40,7 @@ namespace Solby.Cinema {
       Win.SetWindowLongPtr(Handle, Win.GWLP_HWNDPARENT, owner);
       ownerThread = Win.GetWindowThreadProcessId(owner, out ownerPid);
       follow = (a, b, hwnd, obj, d, e, f) => { if (hwnd == owner && obj == 0) try { Place(); } catch (Exception) { } }; // Windows calls this, so nothing above would catch it; an engine that has just died refuses everything
+      wake.Tick += (s, e) => { try { Place(); } catch (Exception) { } };
       hook = Win.SetWinEventHook(Win.EVENT_OBJECT_LOCATIONCHANGE, Win.EVENT_OBJECT_LOCATIONCHANGE, IntPtr.Zero, follow, ownerPid, ownerThread, 0);
     }
 
@@ -157,6 +159,7 @@ namespace Solby.Cinema {
       var shown = want && ctl != null && !Win.IsIconic(owner);
       if (low != Win.IsIconic(owner)) { // Solby went down or came back: its sign-in windows too
         low = !low;
+        wake.Enabled = low;
         foreach (var f in Windows) if (f.Visible) Win.SetWindowPos(f.Handle, IntPtr.Zero, 0, 0, 0, 0, Win.SWP_NOSIZE | Win.SWP_NOMOVE | Win.SWP_NOZORDER | Win.SWP_NOACTIVATE | (low ? Win.SWP_HIDEWINDOW : Win.SWP_SHOWWINDOW));
       }
       if (!shown && !low) GiveBack();
@@ -204,6 +207,7 @@ namespace Solby.Cinema {
 
     protected override void Dispose(bool all) {
       if (hook != IntPtr.Zero) { Win.UnhookWinEvent(hook); hook = IntPtr.Zero; }
+      if (all) wake.Dispose();
       if (all) foreach (var f in Windows.ToArray()) f.Dispose();
       if (all && ctl != null) { ctl.Close(); ctl = null; web = null; }
       base.Dispose(all);

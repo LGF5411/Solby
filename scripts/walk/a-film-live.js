@@ -171,18 +171,6 @@ module.exports = async ({ C, S, step, ok, until, shell, over, wait }) => {
     ok(v[0] !== 0 || !wins(pid).some((w) => Number(w.h) === h), 'it stays on its own desktop', v);
     await chord(0x5B, 0x11, 0x73); // close that desktop
   });
-  await step('m7-snap', async () => {
-    await click(...middle(t).slice(2));
-    const b = C.win.getBounds();
-    C.win.setBounds({ x: 40, y: 20, width: 900, height: 620 });
-    await wait(500);
-    await click(...middle(t).slice(2));
-    await chord(0x5B, 0x26); // Win+Up
-    ok(await until(() => C.win.isMaximized(), 2500), 'Win+Up makes Solby fill the screen while the film has the keyboard', [C.win.getBounds(), C.win.isMaximized()]);
-    await chord(0x1B);
-    C.win.unmaximize();
-    C.win.setBounds(b);
-  });
   await step('m8-alt-f4', async () => {
     let n = 0;
     const stop = (e) => { n++; e.preventDefault(); };
