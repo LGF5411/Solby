@@ -51,6 +51,9 @@ module.exports = ({ C, app }) => {
     '/window': '<title>Window</title><button id="b" style="height:60px">Sign in with a window</button><script>b.onclick=()=>window.open("/pop-login","","width=420,height=520")</script>',
     '/pop-login': login('Pop login').replace('action="/in"', 'action="/in-close"'),
     '/change': '<title>Change</title><form method="post" action="/in"><input type="password" id="o" autocomplete="current-password"><input name="pass" type="password" id="p" autocomplete="new-password"><input type="password" id="p2" autocomplete="new-password"><button id="go">Change</button></form>',
+    '/refuse': '<title>Refuse</title><form method="post" action="/in-refuse"><input name="email" type="email" id="u" autocomplete="username"><input name="pass" type="password" id="p" autocomplete="new-password"><button id="go">Join</button></form>',
+    '/short': '<title>Short</title><form method="post" action="/in"><input name="email" type="email" id="u" autocomplete="username"><input name="pass" type="password" id="p" autocomplete="new-password"><button id="go">Join</button></form><script>p.addEventListener("input",()=>{if(p.value.length>16)p.value=p.value.slice(0,16)})</script>',
+    '/spa-wrong': '<title>App wrong</title><div id="box"><input id="u" placeholder="Login"><input id="p" type="password"><button id="go">Log in</button><p id="err"></p><a id="lost" href="/two">Forgot the password?</a></div><script>go.onclick=()=>setTimeout(()=>{err.textContent="Wrong password"},300)</script>',
     '/signup': '<title>Sign up</title><form method="post" action="/in"><input name="email" type="email" id="u" autocomplete="username"><input name="pass" type="password" id="p" autocomplete="new-password"><input type="password" id="p2" autocomplete="new-password"><button id="go">Join</button></form>',
     '/spa': '<title>App</title><div id="box"><input id="u" placeholder="Login"><input id="p" type="password"><div role="button" id="go" style="padding:10px;background:#ddd">Enter</div></div><script>go.onclick=()=>setTimeout(()=>{box.remove();document.title="Inside"},150)</script>'
   });
@@ -59,6 +62,7 @@ module.exports = ({ C, app }) => {
     const u = q.url.split('?')[0];
     if (files[u]) { r.setHeader('content-type', 'application/octet-stream'); r.setHeader('content-disposition', 'attachment'); r.end(files[u]); return; }
     r.setHeader('content-type', 'text/html; charset=utf-8');
+    if (u === '/in-refuse') { q.resume(); r.end('<!doctype html>' + pages['/refuse'].replace('Refuse', 'Refuse again')); return; }
     if (u === '/in-close') { q.resume(); r.end('<!doctype html><title>Done</title><script>setTimeout(()=>close(),200)</script>'); return; }
     if (u === '/in' && q.method === 'POST') { let b = ''; q.on('data', (d) => { b += d; }); q.on('end', () => r.end('<!doctype html>' + (/pass=wrong/.test(b) ? login('Login again', '<p>Wrong password</p>') : '<title>Welcome</title><h1>Welcome</h1>'))); return; }
     if (!pages[u]) r.statusCode = 404;

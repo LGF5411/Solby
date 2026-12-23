@@ -292,7 +292,7 @@ if (/^https?:$/.test(location.protocol)) {
     const y = r.top + r.height / 2;
     if (y < 0 || y > innerHeight || r.right < 0 || r.left > innerWidth || el.disabled || el.readOnly || !alive(el)) return hush();
     const kind = el === g.user ? 'user' : el === g.cur ? 'pass' : 'new';
-    const max = kind === 'new' ? Math.min(...[g.fresh, g.again].filter((x) => x && x.maxLength > 0).map((x) => x.maxLength)) : 0;
+    const max = kind !== 'user' ? Math.min(...[g.fresh || g.cur, g.again].filter((x) => x && x.maxLength > 0).map((x) => x.maxLength)) : 0;
     const m = {
       kind, rect: { x: r.x, y: r.y, w: r.width, h: r.height }, text: kind === 'user' ? el.value.slice(0, 200) : '', filled: !!el.value, by,
       off: inner ? spot : null, max: Number.isFinite(max) ? max : 0, joins: !!g.fresh, again: !anew
@@ -537,6 +537,10 @@ if (/^https?:$/.test(location.protocol)) {
     const asked = el && isField(el) && isPass(el) && !(g && (g.fresh === el || g.again === el)) ? [el] : null;
     const to = (asked || (g ? [g.fresh, g.again] : [])).filter(ready);
     to.forEach((x) => put(x, m.pass));
+    // Some pages cut what is too long for them: then the shorter one is the password.
+    const cut = () => { const v = to[0] ? to[0].value : ''; if (v && v !== m.pass && m.pass.startsWith(v)) { to.forEach((x) => typed.set(x, v)); ipcRenderer.send('pw:cut', { length: v.length }); } };
+    cut();
+    setTimeout(cut, 60);
     answer(null, to[0]);
   });
 
@@ -598,6 +602,8 @@ if (/^https?:$/.test(location.protocol)) {
     if (act && !act.done && act.near && !(act.el.isConnected && shown(act.el))) finish();
     const pass = list.filter((g) => g.run.length);
     const s = { pass: pass.length > 0, user: list.some((g) => g.user && !g.fresh && !g.quiet), fresh: pass.length > 0 && pass.every((g) => g.fresh) };
+    // Every password came filled in by the page: that is a page of settings (Wi-Fi in a router), not a sign-in that failed.
+    if (pass.length && pass.every((g) => g.run.every((x) => x.value && !typed.has(x)))) s.set = true;
     const sig = JSON.stringify(s);
     if (sig !== (told || '{"pass":false,"user":false,"fresh":false}')) { told = sig; ipcRenderer.send('pw:state', s); }
     if (field) { if (field.isConnected) tell(); else { field = null; follow(null); hush(); } }

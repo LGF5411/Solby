@@ -103,7 +103,6 @@ class Vault {
     this.odd = []; // rows this version cannot read: written back as they are, not thrown away
     this.next = 0;
     this.by = null;
-    this.line = ''; // the good file as it is on the disk, the next .bak
     this.bad = []; // files that exist but do not open
     this.fromCopy = false;
   }
@@ -116,7 +115,6 @@ class Vault {
       try {
         const line = patient(() => fs.readFileSync(f, 'utf8'));
         this.open(line);
-        this.line = line;
         this.fromCopy = f !== this.file;
         this.state = 'ready';
         return this.state;
@@ -161,20 +159,21 @@ class Vault {
     try {
       fs.mkdirSync(path.dirname(this.file), { recursive: true });
       write(tmp, line);
-      if (this.line) { write(bak + '.tmp', this.line); rename(bak + '.tmp', bak); }
       while (this.bad.length) { this.aside(this.bad[0]); this.bad.shift(); }
       rename(tmp, this.file);
     } catch (e) {
       for (const f of [tmp, bak + '.tmp']) { try { fs.rmSync(f, { force: true }); } catch (e2) { /* the next save writes over it */ } }
       throw fault('disk', e);
     }
-    this.line = line;
+    // The copy holds the same, not the state before: whichever of the two is damaged one day, nothing is lost.
+    try { write(bak + '.tmp', line); rename(bak + '.tmp', bak); } catch (e) { /* the file itself is safe */ }
     this.state = 'ready';
   }
 
-  // A file that does not open is kept: it may open again on the old Windows account or with the old key.
+  // A file that does not open is kept: it may open again on the old Windows account or with the old key (lost), or it was
+  // only damaged while its copy was fine (bad: nothing is missing).
   aside(f) {
-    const to = f + '.lost-' + new Date(this.now()).toISOString().slice(0, 10);
+    const to = f + (this.fromCopy ? '.bad-' : '.lost-') + new Date(this.now()).toISOString().slice(0, 10);
     let name = to;
     for (let n = 2; fs.existsSync(name); n++) name = to + '-' + n;
     rename(f, name);
@@ -253,12 +252,18 @@ class Vault {
       if ((hit = own.find(mine))) return is('changed', hit);
       // The same account under accounts.example.com and www.example.com, or one whose name was not known before.
       hit = near.find((n) => mine(n) && equal(n)) || own.find((n) => !n.x.user && equal(n));
-      return hit ? is('same', hit) : is('new');
+      if (hit) return is('same', hit);
+      // Changed on account.example.com what is kept for www.example.com: the old password proves that it is the same account.
+      hit = o.old && near.find((n) => mine(n) && n.x.pass === o.old);
+      return hit ? is('changed', hit) : is('new');
     }
     // The page did not show the name (a second step, a form for changing the password).
     if ((hit = near.find(equal))) return is('same', hit);
-    const old = o.old ? own.filter((n) => n.x.pass === o.old) : [];
-    if (old.length === 1) return is('changed', old[0]);
+    for (const list of o.old ? [own, near] : []) {
+      const old = list.filter((n) => n.x.pass === o.old);
+      if (old.length === 1) return is('changed', old[0]);
+      if (old.length) break;
+    }
     hit = own.find(mine);
     return hit ? is('changed', hit) : is('new');
   }

@@ -203,6 +203,7 @@ function wire(t, wc) {
     if (C.alive(C.win) && C.win.contentView.children.includes(v)) C.win.contentView.removeChildView(v);
     if (t.left) { t.parked = true; t.left(true); return; } // Solby is closing: the tab stays in the saved session
     if (S.tabs.includes(t)) closeTab(t.id, true);
+    C.pwInherit(t);
   });
   wc.on('before-mouse-event', (_e, m) => { if (m.type === 'mouseDown') t.touch = C.now(); });
   // The page asks to stay ("unsaved changes"): the person decides.

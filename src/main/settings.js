@@ -36,7 +36,7 @@ const DEFAULTS = {
   matchAuto: true, matchDeep: false, memLimit: 0,
   sleepOn: true, neverSleep: [], rest: true, lastRest: 0,
   dlDir: '', dlAsk: false,
-  savePass: true, fillPass: true, pwChecked: 0,
+  savePass: true, fillPass: true, pwChecked: 0, pwAside: '',
   hiddenSites: [], today: { date: '', ads: 0, trk: 0 }, welcomed: false
 };
 
@@ -81,6 +81,7 @@ function normalise(data) {
   for (const k of ['sites', 'perms', 'zooms']) if (!out[k] || typeof out[k] !== 'object' || Array.isArray(out[k])) out[k] = {};
   if (!Array.isArray(out.hiddenSites)) out.hiddenSites = [];
   if (!Number.isFinite(out.pwChecked)) out.pwChecked = 0;
+  if (typeof out.pwAside !== 'string') out.pwAside = '';
   if (typeof out.dlDir !== 'string') out.dlDir = '';
   if (typeof out.image !== 'string') out.image = '';
   if (!out.today || typeof out.today !== 'object') out.today = { date: '', ads: 0, trk: 0 };

@@ -46,7 +46,7 @@ function files(ok, { fresh, open, now, beside }) {
   ok(j.solby === 'passwords' && j.v === 1 && !raw.includes('\n') && !/ann|a\.com/.test(raw), 'the file is one line and tells nothing');
   ok(!('pass' in v.list()[0]) && !('pass' in v.get(a.id)) && !JSON.stringify(v.find('https://a.com')).includes('пароль'), 'lists hold no passwords');
   v.put({ origin: 'https://b.com', user: 'bob', pass: 'two' });
-  ok(fs.readFileSync(f + '.bak', 'utf8') === raw && beside(f) === 'passwords.dat passwords.dat.bak', 'the previous good file stays as .bak, nothing else is left behind');
+  ok(open(f + '.bak').list().length === open(f).list().length && beside(f) === 'passwords.dat passwords.dat.bak', 'the copy holds the same, nothing else is left behind');
 
   // Damaged: cut in the middle, empty, valid JSON of a strange shape.
   for (const bad of [fs.readFileSync(f, 'utf8').slice(0, 60), '', '{}', '[]', 'null', '{"solby":"passwords","v":1}', '{"solby":"passwords","v":2,"data":"x"}', '{"solby":"passwords","v":1,"data":{"a":1}}']) {
@@ -57,10 +57,10 @@ function files(ok, { fresh, open, now, beside }) {
     const w = open(g);
     ok(w.state === 'ready' && w.fromCopy === true && w.find('https://a.com').length === 1, 'a damaged file (' + bad.slice(0, 20) + ') is replaced by the copy');
     w.put({ origin: 'https://c.com', user: 'c', pass: 'c' });
-    const kept = fs.readdirSync(path.dirname(g)).filter((x) => x.includes('.lost-'));
+    const kept = fs.readdirSync(path.dirname(g)).filter((x) => x.includes('.bad-'));
     ok(kept.length === 1 && fs.readFileSync(path.join(path.dirname(g), kept[0]), 'utf8') === bad, 'and is itself kept aside');
     const again = open(g);
-    ok(!again.fromCopy && again.list().length === 2 && open(g + '.bak').list().length === 1, 'after that both files are good again');
+    ok(!again.fromCopy && again.list().length === 3 && open(g + '.bak').list().length === 3, 'after that both files are good again');
   }
   const only = fresh();
   fs.mkdirSync(path.dirname(only), { recursive: true });

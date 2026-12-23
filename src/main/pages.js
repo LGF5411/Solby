@@ -168,7 +168,7 @@ const ALLOW = {
   blocked: ['info'],
   settings: Object.keys(ASK).concat(Object.keys(TELL), 'bringPasswords'), // the passwords themselves only on their own page
   history: ['settings', 'history', 'historyRemove', 'go', 'open'],
-  passwords: ['settings', 'set', 'go', 'open', 'pwList', 'pwShow', 'pwCopy', 'pwSave', 'pwMake', 'pwImport', 'pwImportDone', 'pwExport', 'pwCheck', 'pwWipe', 'pwRemove', 'pwNeverRemove'],
+  passwords: ['settings', 'set', 'go', 'open', 'pwList', 'pwShow', 'pwCopy', 'pwSave', 'pwMake', 'pwImport', 'pwImportDone', 'pwExport', 'pwCheck', 'pwWipe', 'pwRemove', 'pwNeverRemove', 'pwAside'],
   favourites: ['settings', 'favs', 'import', 'importFile', 'exportFile', 'favAdd', 'favEdit', 'favMove', 'favRemove', 'go', 'open']
 };
 

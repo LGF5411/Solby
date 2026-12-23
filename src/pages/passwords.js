@@ -113,6 +113,7 @@
     let html = '';
     if (S.state === 'off') html = card(set(icon('i-alert', 18), text(t('Passwords can’t be saved here'), t('Solby keeps passwords only encrypted, and this computer gives it no protected place for the key.'))));
     if (S.state === 'lost') html = card(set(icon('i-alert', 18), text(t('The saved passwords can’t be opened on this computer'), t('They were locked under another Windows account, or the Solby folder came from another computer. The file is kept as it is, and new passwords can be saved. To get the old ones back, save them to a file there and bring it here.'))));
+    if (S.aside) html += card(set(icon('i-info', 18), text(t('Older passwords could not be opened here'), t('They were locked under another Windows account, or the Solby folder came from another computer. The file is kept as it is. To get them back, save them to a file there and bring it here.')) + acts(btn('aside', t('Done')))));
     if (brought) {
       const b = brought, sum = [t('Added: {n}', { n: b.added }), b.changed && t('updated: {n}', { n: b.changed }), b.same && t('already here: {n}', { n: b.same }), b.skipped && t('skipped (no site or password): {n}', { n: b.skipped })].filter(Boolean).join(', ');
       html += card(set(icon(b.gone === false ? 'i-alert' : 'i-check', 18), text(sum, b.gone ? t('The file is deleted.') : b.gone === false ? t('The file could not be deleted. Delete it by hand: {file}', { file: b.file }) : b.only ? t('Only in the file: {n}. These are passwords of phone apps or Wi-Fi, or keys of one-time codes, and Solby does not keep them. Anyone can open “{file}”, so put it in a safe place.', { n: b.only, file: b.file }) : t('Anyone who opens “{file}” can read all of them. Solby has no more need for it.', { file: b.file })) +
@@ -292,6 +293,7 @@
     addr: async (url) => { try { await navigator.clipboard.writeText(url); tell('addr' + url, t('Address copied')); } catch (e) { /* it can still be selected by hand */ } },
     import: async () => { const r = await hold('import', () => ask('pwImport')); if (!r) return; brought = r.error ? false : r; await load(); if (brought) { go(''); focus(brought.only ? 'leave' : 'drop'); } },
     drop: async () => { brought.gone = (await hold('drop', () => ask('pwImportDone', true))) === true; draw(); focus('leave'); },
+    aside: () => { send('pwAside'); S.aside = false; draw(); $('way').focus(); },
     leave: () => { if (brought.gone === undefined) ask('pwImportDone', false); brought = null; draw(); $('way').focus(); },
     check: async () => { checked = t('Checking…'); const r = await hold('check', () => ask('pwCheck')); await load(); checked = !r ? t('No connection. Try again later.') : troubles() ? '' : t('All is well: nothing leaked, repeated or weak.'); draw(); say(checked || t('Worth changing: {what}', { what: troubles() })); },
     export: async () => { const r = await hold('export', () => ask('pwExport')); if (r) { saved = true; draw(); } },

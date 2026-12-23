@@ -301,4 +301,79 @@ module.exports = async ({ C, S, base, step, ok, until, shell, over, page, wait }
     ok(C.overlay.getBounds().y + 5 >= t.view.getBounds().y, 'which never climbs over the address bar', [C.overlay.getBounds(), t.view.getBounds()]);
     C.closeTab(t.id, true);
   }, 300);
+
+  // ---------- nothing that works is ever lost ----------
+  await step('p20-refused', async () => {
+    const o = named('shop');
+    const go = async (p, title) => { const t = C.addTab({ url: o + p }); await until(() => !t.loading && t.title === title); await wait(300); return t; };
+    V().put({ origin: o, user: 'anna@example.com', pass: 'Works-1' });
+    const mine = () => V().find(o + '/').map((x) => x.user + '|' + V().secret(x.id)).sort();
+    // The sign-up page knows the e-mail already and refuses; Solby had made the password.
+    let t = await go('/refuse', 'Refuse');
+    await type('u', 'anna@example.com', t);
+    await click('#p', t);
+    await until(() => S.pwCard && S.pwCard.pass);
+    await press('make');
+    await until(async () => (await page('document.getElementById("p").value', t)).length > 13);
+    await click('#go', t);
+    ok(await until(() => t.title === 'Refuse again'), 'a site refuses a sign-up');
+    await wait(1800);
+    ok(mine().includes('anna@example.com|Works-1') && kind() !== 'pwsave', 'the password that works stays, and nobody asks', [mine(), kind()]);
+    ok(V().list().some((x) => !x.user && x.origin === o), 'the new one waits apart, without a name');
+    C.closeTab(t.id, true);
+    // The same, but the site agrees: then the question comes, and can be taken back.
+    t = await go('/signup', 'Sign up');
+    await type('u', 'anna@example.com', t);
+    await click('#p', t);
+    await until(() => S.pwCard && S.pwCard.pass);
+    const pass = S.pwCard.pass;
+    await press('make');
+    await until(async () => (await page('document.getElementById("p").value', t)) === pass);
+    await click('#go', t);
+    ok(await until(() => kind() === 'pwsave'), 'an accepted one is asked about');
+    await press('save');
+    ok(await until(() => mine().includes('anna@example.com|' + pass)) && !mine().includes('|' + pass), 'it takes the place of the old one, without a double', mine());
+    ok(await until(() => S.toastRun), 'with a way back');
+    S.toastRun();
+    ok(await until(() => mine().includes('anna@example.com|Works-1')), 'that works');
+    C.closeTab(t.id, true);
+  }, 300);
+
+  await step('p21-forgot', async () => {
+    const t = await open('/spa-wrong', 'App wrong');
+    await type('u', 'clara', t);
+    await type('p', 'mistyped', t);
+    await click('#go', t);
+    await wait(1200);
+    await wait(800);
+    await click('#lost', t);
+    ok(await until(() => t.title === 'Second page'), 'after a wrong password the person goes to "Forgot it?"');
+    await wait(1800);
+    ok(kind() !== 'pwsave', 'and is not asked to save the wrong one', kind());
+    C.closeTab(t.id, true);
+  }, 300);
+
+  await step('p22-edited', async () => {
+    const t = await open('/signup', 'Sign up');
+    await type('u', 'fiona@example.com', t);
+    await click('#p', t);
+    await until(() => S.pwCard && S.pwCard.pass);
+    const pass = S.pwCard.pass;
+    await press('make');
+    await until(async () => (await page('document.getElementById("p2").value', t)) === pass);
+    await wait(300);
+    for (const id of ['p', 'p2']) { await page('(()=>{const e=document.getElementById("' + id + '");e.focus();e.setSelectionRange(99,99)})()', t); t.view.webContents.focus(); t.view.webContents.sendInputEvent({ type: 'char', keyCode: '#' }); await until(async () => (await page('document.getElementById("' + id + '").value', t)) === pass + '#'); }
+    await click('#go', t);
+    ok(await until(() => V().list().some((x) => x.user === 'fiona@example.com' && V().secret(x.id) === pass + '#')) && !V().list().some((x) => V().secret(x.id) === pass), 'a sign added to the strong password by hand is saved with it', V().list().filter((x) => x.user === 'fiona@example.com' || !x.user));
+    C.closeTab(t.id, true);
+  }, 300);
+
+  await step('p23-short', async () => {
+    const t = await open('/short', 'Short');
+    await click('#p', t);
+    await until(() => S.pwCard && S.pwCard.pass);
+    await press('make');
+    ok(await until(async () => { const v = await page('document.getElementById("p").value', t); return v.length === 16 && V().list().some((x) => V().secret(x.id) === v); }), 'when a page cuts the password, Solby keeps what the page has');
+    C.closeTab(t.id, true);
+  }, 0);
 };

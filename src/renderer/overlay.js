@@ -361,9 +361,9 @@
     // After a sign-in that worked.
     pwsave(l) {
       const d = l.data;
-      const known = new Set(d.known.map((u) => u.toLowerCase()));
+      const same = (a, b) => a === b || (/@/.test(a) && a.toLowerCase() === b.toLowerCase()); // as the vault sees it
       const words = (box) => {
-        const up = known.has($('pwuser').value.trim().toLowerCase());
+        const up = d.known.some((u) => same(u, $('pwuser').value.trim()));
         box.querySelector('.head .grow').textContent = up ? t('Update the password?') : t('Save the password?');
         box.querySelector('[data-v=save]').textContent = up ? t('Update') : t('Save');
       };
