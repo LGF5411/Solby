@@ -432,7 +432,7 @@ function setupIpc() {
   on('omni:leave', () => { if (S.pop && S.pop.kind === 'suggest') S.pop = null; C.focusPage(); C.broadcast(); });
   on('pop', (d) => { if (!d) return; S.backToFrame = !!d.back; C.openPop(String(d.kind), d.anchor, d.data); });
   on('pop:close', () => C.closePop());
-  on('overlay:size', (r) => { if (rectOk(r) && r.key === S.layerKey) { if (!S.overlayOn && r.key.startsWith('pw:')) C.pwSeen(); C.overlayAttach(r); const back = S.pop && S.pop.kind === 'find' && S.pop.seen; if (S.pop) S.pop.seen = true; if (r.focus && !back) C.overlay.webContents.focus(); } });
+  on('overlay:size', (r) => { if (rectOk(r) && r.key === S.layerKey) { if (!S.overlayOn && r.key.startsWith('pw:')) C.pwSeen(); C.overlayAttach(r); if (r.focus) C.overlay.webContents.focus(); if (S.pop && r.key.startsWith('find:')) S.pop.seen = true; } });
   on('win', (a) => {
     if (a === 'min') C.win.minimize();
     else if (a === 'max') { if (C.win.isMaximized()) C.win.unmaximize(); else C.win.maximize(); }

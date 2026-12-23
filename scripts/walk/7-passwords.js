@@ -321,7 +321,7 @@ module.exports = async ({ C, S, base, step, ok, until, shell, over, page, wait }
     ok(mine().includes('anna@example.com|Works-1') && kind() !== 'pwsave', 'the password that works stays, and nobody asks', [mine(), kind()]);
     ok(V().list().some((x) => !x.user && x.origin === o), 'the new one waits apart, without a name');
     C.closeTab(t.id, true);
-    // The same, but the site agrees: the new one takes its place without a question, and that can be taken back.
+    // The site agrees. It may also be another way of saying no, so one question comes before the old one goes.
     t = await go('/signup', 'Sign up');
     await type('u', 'anna@example.com', t);
     await click('#p', t);
@@ -330,7 +330,9 @@ module.exports = async ({ C, S, base, step, ok, until, shell, over, page, wait }
     await press('make');
     await until(async () => (await page('document.getElementById("p").value', t)) === pass);
     await click('#go', t);
-    ok(await until(() => mine().includes('anna@example.com|' + pass)) && !mine().includes('|' + pass) && kind() !== 'pwsave', 'an accepted one takes the place of the old one, without a question or a double', [mine(), kind()]);
+    ok(await until(() => kind() === 'pwsave') && mine().includes('anna@example.com|Works-1'), 'a second sign-up with a known name asks before it replaces anything', [mine(), kind()]);
+    await press('save');
+    ok(await until(() => mine().includes('anna@example.com|' + pass)) && !mine().includes('|' + pass), 'then the new one takes its place, without a double', mine());
     ok(await until(() => S.toastRun), 'with a way back');
     S.toastRun();
     ok(await until(() => mine().includes('anna@example.com|Works-1')), 'that works');
@@ -493,6 +495,95 @@ module.exports = async ({ C, S, base, step, ok, until, shell, over, page, wait }
     ok(await until(() => t.title === 'Inside'), 'a second press while the site is thinking');
     ok(await until(() => kind() === 'pwsave'), 'does not lose the question', kind());
     await press('later');
+    C.closeTab(t.id, true);
+  }, 0);
+
+  await step('p30-refusals', async () => {
+    // Changing or making a password with Solby's own strong one. Whatever the site answers, the one that works must not vanish.
+    let n = 0;
+    const go = async (path, title, change) => {
+      const o = named('r' + (++n)), old = 'Works-9' + n;
+      const id = V().change(() => V().add({ origin: o, user: 'anna@example.com', pass: old })); // an entry of its own: the neighbours have the same name
+      const t = C.addTab({ url: o + path });
+      await until(() => !t.loading && t.title === title);
+      await wait(400);
+      await type(change ? 'o' : 'u', change ? old : 'anna@example.com', t);
+      await click('#p', t);
+      await until(() => S.pwCard && S.pwCard.pass);
+      const pass = S.pwCard.pass;
+      await press('make');
+      await until(async () => (await page('document.getElementById("p").value', t)) === pass);
+      S.toast = S.toastRun = null;
+      await click('#go', t);
+      return { t, pass, old, stays: () => V().secret(id) === old, now: () => V().secret(id), note: () => V().get(id).note };
+    };
+    let x = await go('/join-known', 'Join known');
+    await until(() => x.t.title === 'Known');
+    await wait(1800);
+    ok(x.stays(), 'known e-mail, answered with the sign-in page: the old one stays');
+    C.closeTab(x.t.id, true);
+    x = await go('/join-err', 'Join err');
+    await until(() => x.t.title === 'Sorry');
+    ok(await until(() => kind() === 'pwsave') && x.stays(), 'answered with a message only: a question, and the old one stays');
+    C.closeTab(x.t.id, true);
+    x = await go('/spa-saving', 'App saving', true);
+    await wait(4200);
+    ok(x.stays(), 'an app that hides the form and refuses later: the old one stays');
+    C.closeTab(x.t.id, true);
+    x = await go('/spa-change', 'Settings of an app', true);
+    ok(await until(() => kind() === 'pwsave') && x.stays(), 'an app that empties its fields: a question, and the old one stays');
+    C.closeTab(x.t.id, true);
+    // A change proven by the old password and a new page after it: done without a question. Were it a refusal, the old one is in the note.
+    x = await go('/change-err', 'Change err', true);
+    ok(await until(() => x.now() === x.pass) && kind() !== 'pwsave' && x.note().includes(x.old), 'a change with a new page after it goes without a question, and the old one is kept in the note', [kind(), x.note()]);
+    await until(() => S.toastRun);
+    S.toastRun();
+    ok(await until(() => x.stays()) && !x.note(), 'and can be taken back', x.note());
+    C.closeTab(x.t.id, true);
+  }, 0);
+
+  await step('p31-game', async () => {
+    const o = named('play');
+    V().put({ origin: o, user: 'gamer', pass: 'Gamer-pass-1' });
+    const t = C.addTab({ url: o + '/game' });
+    await until(() => !t.loading && t.title === 'Game');
+    await wait(400);
+    const id = V().find(o + '/').find((x) => x.exact).id;
+    await click('#play', t);
+    ok(await until(() => S.pwCard && S.pwCard.items.every((x) => !x.host)), 'a page that takes the caret itself gets the list, but no accounts of its neighbours', S.pwCard && S.pwCard.items);
+    C.pwFromCard({ act: 'pick', id, keys: true });
+    await wait(500);
+    ok((await page('u.value+p.value', t)) === '', 'and an Enter pressed in a hurry gives it nothing');
+    C.handleKey({ type: 'keyDown', key: 'Escape', code: 'Escape' }, 'page');
+    await until(() => !S.pwCard);
+    await wait(1100);
+    await click('#u', t);
+    await until(() => S.pwCard);
+    C.pwFromCard({ act: 'pick', id, keys: true });
+    ok(await until(async () => (await page('p.value', t)) === 'Gamer-pass-1'), 'in a field the person came to, arrow and Enter work at once');
+    C.closeTab(t.id, true);
+  }, 0);
+
+  await step('p32-find-typing', async () => {
+    const t = await open('/login', 'Login');
+    const find = () => C.handleKey({ type: 'keyDown', key: 'f', code: 'KeyF', control: true }, 'page');
+    find();
+    await until(() => S.pop && S.pop.kind === 'find' && S.overlayOn);
+    await wait(300);
+    t.view.webContents.focus();
+    await click('#u', t);
+    await until(() => kind() === 'pw');
+    for (const c of 'zoltan') { t.view.webContents.sendInputEvent({ type: 'char', keyCode: c }); await wait(110); }
+    ok((await page('u.value', t)) === 'zoltan', 'typing goes on while the list gives way to the find bar', await page('u.value', t));
+    C.closePop();
+    await page('u.value=""', t);
+    await click('#p', t);
+    await wait(300);
+    await click('#u', t);
+    ok(await until(() => kind() === 'pw' && S.overlayOn), 'the list is open');
+    find();
+    ok(await until(() => kind() === 'find' && C.overlay.webContents.isFocused()) && (await until(() => over('document.activeElement.localName').then((x) => x === 'input'))), 'Ctrl+F still opens the bar and takes the keyboard', kind());
+    C.closePop();
     C.closeTab(t.id, true);
   }, 0);
 };

@@ -87,10 +87,11 @@ function choices(a) {
   const typed = a.kind === 'user' ? a.text.trim().toLowerCase() : '';
   // A page can put the caret into its field by itself. Then only its own accounts show; those of a neighbour address (www. for
   // game. of one site) wait for a click or a key, or a game with "arrows and Enter" would get a password for nothing.
-  const all = V.find(a.origin + '/').filter((x) => x.exact || a.by !== 'page');
+  const all = V.find(a.origin + '/').filter((x) => x.exact || a.hand);
   let list = all.filter((x) => !typed || x.user.toLowerCase().includes(typed));
   // On the password step the account already named on the page comes first, or arrow and Enter would send another one's.
-  const mine = (a.kind === 'user' ? '' : a.user).trim().toLowerCase();
+  const step = bag(a.t).name, known = step && C.now() - step.at < 10 * 60000 && step.site === C.siteOf(a.origin) ? step.user : '';
+  const mine = (a.kind === 'user' ? '' : a.user || known).trim().toLowerCase();
   if (mine) list = list.filter((x) => x.user.toLowerCase() === mine).concat(list.filter((x) => x.user.toLowerCase() !== mine));
   // The name is already there in full: nothing to suggest, unless the person clicks into the field to choose another.
   if (typed && a.by !== 'click' && list.some((x) => x.user.toLowerCase() === typed)) return [];
@@ -217,7 +218,7 @@ function sent(w, m) {
   const names = own.map((x) => x.user);
   b.left = {
     id: ++seq, origin: w.origin, pass, old, at: C.now(), state: 'wait', wc: w.wc, fresh: !!m.fresh, change: !!m.fresh && (!!old || !typed), made: made ? made.id : 0,
-    prev: sure ? sure.id : 0,
+    prev: sure && old && V.secret(sure.id) === old ? sure.id : 0, // only a change: a second sign-up with a known name was refused, most likely
     user: user || (prev ? prev.user : is.id ? V.get(is.id).user : '') || (names.length === 1 ? names[0] : '')
   };
   later(w.t);
@@ -239,11 +240,12 @@ function wentOn(t) { const l = t.pw && t.pw.left; if (l && l.state === 'wait' &&
 
 // The person chose Solby's strong password for an account they have, and the site took it: no more questions.
 function accepted(t, x) {
-  const was = V.secret(x.prev);
-  if (was === null || !tried(() => V.edit(x.prev, { pass: x.pass }))) return false;
+  const was = V.secret(x.prev), note = (V.get(x.prev) || {}).note, line = C.t('Previous password') + ': ';
+  // "Too long, go back" on a page without a form looks like success, so the old one stays in the note.
+  if (was === null || !tried(() => V.edit(x.prev, { pass: x.pass, note: [line + was, ...note.split('\n').filter((s) => s && !s.startsWith(line))].join('\n') }))) return false;
   tried(() => V.remove(x.made));
   t.pw.left = null;
-  C.toast(C.t('Password updated'), 'i-key', { label: C.t('Undo'), run: () => tried(() => V.edit(x.prev, { pass: was })) });
+  C.toast(C.t('Password updated'), 'i-key', { label: C.t('Undo'), run: () => tried(() => V.edit(x.prev, { pass: was, note })) });
   return true;
 }
 
@@ -258,7 +260,7 @@ function judge(t) {
     if (t.loading && age < 20000) { later(t); return; }
     for (const [k, x] of b.forms) if (gone(x.f)) b.forms.delete(k);
     // A form for changing the password often stays, with "Saved" over it: then the question comes when the person leaves.
-    if (again(b, left)) { if (left.moved && !left.change) left.state = 'no'; } else if (left.prev && accepted(t, left)) return; else { left.state = 'ask'; left.shown = 0; }
+    if (again(b, left)) { if (left.moved && !left.change) left.state = 'no'; } else if (left.prev && left.moved && accepted(t, left)) return; else { left.state = 'ask'; left.shown = 0; }
   }
   // The clock runs only while the card can be seen.
   if (left.state === 'ask' && !left.shown) { if (t.id === S.active) left.shown = C.now(); } else if (left.state === 'ask' && C.now() - left.shown > FOLD && !C.overlay.webContents.isFocused()) left.state = 'folded';
@@ -343,7 +345,7 @@ function fromCard(d) {
   else if (d.act === 'all') { S.pwCard = null; C.openPage('passwords'); }
   else if (d.act === 'pick') {
     const inPop = S.pop && S.pop.kind === 'keys';
-    if (!inPop && !d.keys && C.now() - shown < CALM) return;
+    if (!inPop && C.now() - shown < CALM && !(d.keys && at && at.hand)) return; // arrow and Enter in a field the person came to are no accident
     const w = inPop ? keysFor : at && S.pwCard && at.key === S.pwCard.key ? at : null;
     if (inPop) S.pop = null;
     if (!w || !fill(w, Number(d.id))) C.broadcast();
@@ -614,7 +616,7 @@ function setupPasswords() {
     const r = m.rect || {};
     if (!/^(user|pass|new)$/.test(m.kind)) return;
     at = Object.assign(w, {
-      kind: m.kind, rect: { x: num(r.x), y: num(r.y), w: num(r.w), h: num(r.h) }, text: str(m.text, 200), user: str(m.user, 200), filled: !!m.filled, by: str(m.by, 8), joins: !!m.joins, max: Math.max(0, num(m.max)),
+      kind: m.kind, rect: { x: num(r.x), y: num(r.y), w: num(r.w), h: num(r.h) }, text: str(m.text, 200), user: str(m.user, 200), filled: !!m.filled, by: str(m.by, 8), hand: !!m.hand, joins: !!m.joins, max: Math.max(0, num(m.max)),
       off: m.off && Number.isFinite(m.off.x) && Number.isFinite(m.off.y) ? { x: m.off.x, y: m.off.y } : null
     });
     // Closed with Esc or just filled, but now it is another field or another press.

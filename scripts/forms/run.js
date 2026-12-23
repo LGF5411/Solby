@@ -431,7 +431,15 @@ const CASES = {
   },
   news: quiet('news', [['#q', 'boots'], ['#u', WHO], ['#u2', WHO]]),
   card: quiet('card', [['#n', '4111'], ['#cvc', '123'], ['#cvc2', '1234']]),
-  codes: quiet('codes', [['#boxes input', '1'], ['#otp', '123456'], ['#sms', '123456']]),
+  codes: quiet('codes', [['#boxes input', '1'], ['#otp', '123456'], ['#sms', '123456'], ['#lone', '482913'], ['#six', '482913']]),
+  // The password of some portals is called a code, and it is the only secret beside the name.
+  'access code': plain('access-code'),
+  'password and code in one form': async (L, ok) => {
+    await L.open('code-beside.html');
+    await L.write('#u', WHO); await L.write('#p', PASS); await L.write('#c', '482913');
+    await L.click('#go');
+    ok(same(await L.wait('pw:submit'), { user: WHO, pass: PASS, old: '', fresh: false }), 'the password is told, not the code', L.last('pw:submit'));
+  },
   pin: async (L, ok) => {
     await L.open('pin.html', { quiet: true });
     await L.write('#u', '1234567'); await L.write('#p', '1234');
@@ -523,11 +531,11 @@ const CASES = {
     await L.js('document.getElementById("email").focus()');
     ok(await L.wait('pw:focus', (m) => m.by === 'page' && !m.again), 'a script', L.last('pw:focus'));
     await L.press('Down');
-    ok(await L.wait('pw:focus', (m) => m.by === 'key' && !m.again), 'the arrow down in it', L.last('pw:focus'));
+    ok(await L.wait('pw:focus', (m) => m.by === 'key' && !m.hand && !m.again), 'the arrow down in it, which does not make it the choice of the person', L.last('pw:focus'));
     await L.press('Tab');
-    ok(await L.wait('pw:focus', (m) => m.by === 'key' && m.kind === 'pass'), 'Tab', L.last('pw:focus'));
+    ok(await L.wait('pw:focus', (m) => m.by === 'key' && m.hand && m.kind === 'pass'), 'Tab', L.last('pw:focus'));
     await L.click('#email');
-    ok(await L.wait('pw:focus', (m) => m.by === 'click' && m.kind === 'user'), 'a click', L.last('pw:focus'));
+    ok(await L.wait('pw:focus', (m) => m.by === 'click' && m.hand && m.kind === 'user'), 'a click', L.last('pw:focus'));
     L.forget();
     await L.click('#email');
     ok(await L.wait('pw:focus', (m) => m.by === 'click' && !m.again), 'a second click into the same field', L.last('pw:focus'));

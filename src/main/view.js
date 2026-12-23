@@ -181,7 +181,9 @@ function computeLayer() {
   // The find bar can stay open for hours: a question or a warning goes first, and the bar returns after it.
   const list = S.pwCard && S.pwCard.tabId === S.active && (!S.fullscreen || S.f11);
   const save = !S.fullscreen && C.pwSaveCard(t);
-  const urgent = perm || (t && t.blocked) || ask || list || (save && (S.layerKey.startsWith('pwsave') || !C.overlay.webContents.isFocused()));
+  // Cards about passwords only when the person has left the bar: Ctrl+F always opens it.
+  const away = S.pop && S.pop.seen && (S.layerKey.startsWith('pw') || !C.overlay.webContents.isFocused());
+  const urgent = perm || (t && t.blocked) || ask || (away && (list || save));
   if (S.pop && (!S.fullscreen || S.pop.kind === 'find') && !(S.pop.kind === 'find' && urgent)) return S.pop;
   if (perm) { const k = { screen: 'share', cert: 'cert', auth: 'login' }[perm.kind] || 'perm'; return { kind: k, mode: 'float', key: k + perm.id }; }
   if (t && t.blocked) return { kind: 'guard', mode: 'float', key: 'guard' + t.id + t.blocked.host };

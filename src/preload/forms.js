@@ -78,8 +78,10 @@ if (/^https?:$/.test(location.protocol)) {
     const ac = auto(el);
     if (/cc-|one-time-code/.test(ac) || (el.maxLength > 0 && el.maxLength < 5)) return true;
     if (/(current|new)-password/.test(ac)) return false;
-    return attr(el, 'inputmode') === 'numeric' || /^(\[0-9\]|\\d)/.test(attr(el, 'pattern')) || CODE.test(names(el)) || (el.type === 'password' && LONE.test(names(el)));
+    return attr(el, 'inputmode') === 'numeric' || /^(\[0-9\]|\\d)/.test(attr(el, 'pattern')) || CODE.test(names(el)) || (el.type === 'password' && LONE.test(names(el)) && !alone(el));
   };
+  // "User name" and "Access code": the only secret beside a name is a password, however it is called.
+  const alone = (el) => { const near = [...(el.form || document).querySelectorAll('input')].filter((x) => x !== el && x.checkVisibility()); return !near.some((x) => x.type === 'password') && near.some((x) => TEXT.test(x.type) && rank(x) > 0); };
 
   // Every text and password field of this frame in reading order, shadow roots included.
   const chain = (n) => { const c = []; while (n) { c.unshift(n); n = n.getRootNode().host; } return c; };
@@ -273,11 +275,12 @@ if (/^https?:$/.test(location.protocol)) {
   let last = null;      // the login field that had it last: a fill order goes there
   let left = null;      // the field that lost it only because the whole page did
   let by = 'page';
+  let hand = false;     // the person came to this field: an arrow or a letter pressed in a field the page chose is no such sign (a game)
   let anew = false;     // a new focus or a new click, not only a change of place or text
   let sent = '';        // what the main process knows; '' = no field
   let asked = false;
   let rest = 0;
-  let tap = null, tab = 0, came = 0, spot = null;
+  let tap = null, tab = 0, came = 0, lost = 0, spot = null;
 
   const hush = (away) => { if (sent) { sent = ''; ipcRenderer.send('pw:blur', away ? { away: true } : {}); } };
   // Once per frame at most, and after the browser has scrolled the field into view.
@@ -295,7 +298,7 @@ if (/^https?:$/.test(location.protocol)) {
     const kind = el === g.user ? 'user' : el === g.cur ? 'pass' : 'new';
     const max = kind !== 'user' ? Math.min(...[g.fresh || g.cur, g.again].filter((x) => x && x.maxLength > 0).map((x) => x.maxLength)) : 0;
     const m = {
-      kind, rect: { x: r.x, y: r.y, w: r.width, h: r.height }, text: kind === 'user' ? el.value.slice(0, 200) : '', filled: !!el.value, by,
+      kind, rect: { x: r.x, y: r.y, w: r.width, h: r.height }, text: kind === 'user' ? el.value.slice(0, 200) : '', filled: !!el.value, by, hand,
       off: inner ? spot : null, max: Number.isFinite(max) ? max : 0, user: kind === 'user' ? '' : userOf(g).slice(0, 200), joins: !!g.fresh, again: !anew
     };
     const sig = JSON.stringify([kind, m.rect, m.text, m.filled]);
@@ -352,10 +355,12 @@ if (/^https?:$/.test(location.protocol)) {
     adopt(path);
     if (!el || !isField(el)) { field = null; follow(null); return hush(); }
     if (el.type === 'password') secret.add(el);
-    anew = left !== el;
+    const way = how(el);
+    anew = left !== el || (way === 'click' && tap.at > lost); // the press may come before the page has the keyboard again
     left = null;
     field = el;
-    by = anew ? how(el) : 'page';
+    by = anew ? way : 'page';
+    if (anew) hand = way !== 'page';
     came = performance.now();
     if (document.readyState !== 'loading' || by !== 'page') tell();
   };
@@ -364,6 +369,7 @@ if (/^https?:$/.test(location.protocol)) {
     if (!e.isTrusted || el !== field) return;
     // The page itself keeps the caret when the person goes to another window, or to Solby's own card.
     left = active() === el ? el : null;
+    lost = performance.now();
     field = null;
     follow(null);
     hush(!!left);
@@ -472,7 +478,7 @@ if (/^https?:$/.test(location.protocol)) {
     if (e.button) return; // the right one opens a menu
     const on = e.composedPath()[0];
     tap = { at: performance.now(), x: e.clientX, y: e.clientY, on };
-    if (on === field) { by = 'click'; anew = true; tell(); }
+    if (on === field) { by = 'click'; hand = anew = true; tell(); }
   };
   const onKey = (e) => {
     if (!e.isTrusted) return;
@@ -483,7 +489,7 @@ if (/^https?:$/.test(location.protocol)) {
     if (e.key === 'Enter' && !e.repeat && !e.isComposing) { const g = groupOf(el); if (g) deed(g, !stopped(g.box), true); }
   };
   // Tab pressed in the page around this frame: only its release is heard here.
-  const onKeyUp = (e) => { if (e.isTrusted && e.key === 'Tab' && field && by === 'page' && performance.now() - came < 1000) { by = 'key'; anew = true; tell(); } };
+  const onKeyUp = (e) => { if (e.isTrusted && e.key === 'Tab' && field && by === 'page' && performance.now() - came < 1000) { by = 'key'; hand = anew = true; tell(); } };
   const onInput = (e) => {
     const el = e.composedPath()[0];
     if (!e.isTrusted || !el || !isField(el)) return;

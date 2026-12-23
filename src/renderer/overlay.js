@@ -470,19 +470,19 @@
       };
     },
 
-    find() {
+    find(l) {
       const f = ST.find || { text: '', at: 0, of: 0 };
       const menu = ST.anchors.menu || { x: ST.win.w - 60, y: 52, w: 36, h: 36 };
       const w = Math.min(380, ST.win.w - 24);
       return {
-        w, at: { left: Math.round(Math.max(12, menu.x + menu.w - w)), top: Math.round(menu.y + menu.h + 8), w, stem: Math.round(w - menu.w / 2 - 6) }, label: t('Find in page'), sig: 'find', takeFocus: true,
+        w, at: { left: Math.round(Math.max(12, menu.x + menu.w - w)), top: Math.round(menu.y + menu.h + 8), w, stem: Math.round(w - menu.w / 2 - 6) }, label: t('Find in page'), sig: 'find', takeFocus: !l.seen, // back after another card: the person is typing in the page by now
         update(box) { const c = box.querySelector('.count'); c.textContent = f.text ? (f.of ? f.at + ' / ' + f.of : t('No matches')) : ''; },
         mount(box) {
           const input = box.querySelector('input');
           input.value = f.text;
           input.addEventListener('input', () => solby.send('find', { text: input.value }));
           input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); solby.send('find', { text: input.value, next: true, dir: e.shiftKey ? -1 : 1 }); } });
-          setTimeout(() => { input.focus(); input.select(); if (input.value) solby.send('find', { text: input.value }); }, 0);
+          if (!l.seen) setTimeout(() => { input.focus(); input.select(); if (input.value) solby.send('find', { text: input.value }); }, 0);
         },
         html: '<div class="findbox">' + icon('i-search', 15, 'color:var(--sub)') + '<input aria-label="' + esc(t('Find in page')) + '" placeholder="' + esc(t('Find in page')) + '" spellcheck="false"><span class="count" role="status"></span>' +
           [['find-prev', 'Previous match', 'i-back', 'rotate(90deg)'], ['find-next', 'Next match', 'i-back', 'rotate(-90deg)'], ['close', 'Close', 'i-x', '']].map((b) => '<button class="hov qbtn sq bare" data-a="' + b[0] + '" aria-label="' + esc(t(b[1])) + '" title="' + esc(t(b[1])) + '">' + icon(b[2], 14, b[3] ? 'transform:' + b[3] : '') + '</button>').join('') + '</div>'
