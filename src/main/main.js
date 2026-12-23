@@ -259,11 +259,11 @@ C.handleKey = (i, from) => {
   if (k === 'arrowdown' && from === 'page' && S.overlayOn && S.layerKey.startsWith('pw:')) return act(() => { C.overlay.webContents.focus(); C.overlay.webContents.send('focus-card'); });
   if (k === 'escape') {
     if (sh) return act(() => C.openPop('mem', S.anchors.menu));
+    if (S.layerKey.startsWith('pw:') && S.pwCard) return act(() => { C.pwDismiss(); if (from === 'overlay') C.focusPage(); });
     if (S.fullscreen) return act(() => { C.exitPageFullscreen(); S.f11 = false; C.setFullscreen(false); });
     if (S.pop && from !== 'shell') return act(C.closePop);
     const L = C.computeLayer();
     if (L && L.kind === 'summary') return act(() => { S.summary = null; C.broadcast(); });
-    if (L && L.kind === 'pw') return act(() => { C.pwDismiss(); if (from === 'overlay') C.focusPage(); });
     if (L && L.kind === 'pwsave' && from === 'overlay') return act(C.pwFold);
     if (L && L.kind === 'quit') return act(() => { S.quitAsk = false; C.broadcast(); });
     if (L && (L.kind === 'perm' || L.kind === 'share' || L.kind === 'cert' || L.kind === 'login')) { const p = S.perms.find((x) => x.tabId === S.active); if (p) return act(() => C.answerPerm({ id: p.id, allow: false })); }
@@ -432,7 +432,7 @@ function setupIpc() {
   on('omni:leave', () => { if (S.pop && S.pop.kind === 'suggest') S.pop = null; C.focusPage(); C.broadcast(); });
   on('pop', (d) => { if (!d) return; S.backToFrame = !!d.back; C.openPop(String(d.kind), d.anchor, d.data); });
   on('pop:close', () => C.closePop());
-  on('overlay:size', (r) => { if (rectOk(r) && r.key === S.layerKey) { if (!S.overlayOn && r.key.startsWith('pw:')) C.pwSeen(); C.overlayAttach(r); if (r.focus) C.overlay.webContents.focus(); } });
+  on('overlay:size', (r) => { if (rectOk(r) && r.key === S.layerKey) { if (!S.overlayOn && r.key.startsWith('pw:')) C.pwSeen(); C.overlayAttach(r); const back = S.pop && S.pop.kind === 'find' && S.pop.seen; if (S.pop) S.pop.seen = true; if (r.focus && !back) C.overlay.webContents.focus(); } });
   on('win', (a) => {
     if (a === 'min') C.win.minimize();
     else if (a === 'max') { if (C.win.isMaximized()) C.win.unmaximize(); else C.win.maximize(); }

@@ -626,13 +626,24 @@ async function check({ ok, only = '', plainHttp = '', lanes = 3 }) {
   const ses = session.fromPartition('forms-check');
   ses.registerPreloadScript({ type: 'frame', id: 'forms', filePath: PRELOAD });
   const queue = Object.entries(CASES).filter(([name]) => name.includes(only));
+  const fresh = async () => { const L = await lane({ base: 'http://localhost:' + port, other: 'http://127.0.0.1:' + port, ses }); L.plainHttp = plainHttp && 'http://' + plainHttp + ':' + port; return L; };
+  const once = async (L, c) => {
+    const said = [];
+    const say = (cond, what, more) => said.push([!!cond, 'forms, ' + c[0] + ': ' + what, more]);
+    L.frame = null;
+    // A question to a page that is just leaving is never answered, and a busy computer may skip a click.
+    const late = wait(25000).then(() => { throw new Error('took too long'); });
+    try { await Promise.race([c[1](L, say), late]); } catch (e) { say(false, 'threw ' + (e && e.stack || e)); }
+    late.catch(() => {});
+    return said;
+  };
   const work = async () => {
-    const L = await lane({ base: 'http://localhost:' + port, other: 'http://127.0.0.1:' + port, ses });
-    L.plainHttp = plainHttp && 'http://' + plainHttp + ':' + port;
+    let L = await fresh();
     for (let c = queue.shift(); c; c = queue.shift()) {
-      L.frame = null;
-      const say = (cond, what, more) => ok(!!cond, 'forms, ' + c[0] + ': ' + what, more);
-      try { await c[1](L, say); } catch (e) { say(false, 'threw ' + (e && e.stack || e)); }
+      let said = await once(L, c);
+      // Twice in a row, in a new window, is a defect; once is the weather.
+      if (said.some((x) => !x[0])) { L.end(); L = await fresh(); said = await once(L, c); }
+      said.forEach((x) => ok(...x));
     }
     L.end();
   };

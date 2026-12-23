@@ -179,15 +179,16 @@ function computeLayer() {
   const perm = t && S.perms.find((p) => p.tabId === t.id);
   const ask = S.downloads.find((d) => d.state === 'asking');
   // The find bar can stay open for hours: a question or a warning goes first, and the bar returns after it.
-  const urgent = perm || (t && t.blocked) || ask;
+  const list = S.pwCard && S.pwCard.tabId === S.active && (!S.fullscreen || S.f11);
+  const save = !S.fullscreen && C.pwSaveCard(t);
+  const urgent = perm || (t && t.blocked) || ask || list || (save && (S.layerKey.startsWith('pwsave') || !C.overlay.webContents.isFocused()));
   if (S.pop && (!S.fullscreen || S.pop.kind === 'find') && !(S.pop.kind === 'find' && urgent)) return S.pop;
   if (perm) { const k = { screen: 'share', cert: 'cert', auth: 'login' }[perm.kind] || 'perm'; return { kind: k, mode: 'float', key: k + perm.id }; }
   if (t && t.blocked) return { kind: 'guard', mode: 'float', key: 'guard' + t.id + t.blocked.host };
   if (ask) return { kind: 'dlask', mode: 'float', key: 'dlask' + ask.id, data: { id: ask.id } };
-  if (S.pwCard && S.pwCard.tabId === S.active && !S.fullscreen) return { kind: 'pw', mode: 'float', key: 'pw' + S.pwCard.key, data: S.pwCard };
+  if (list) return { kind: 'pw', mode: 'float', key: 'pw' + S.pwCard.key, data: S.pwCard };
   if (S.toast) return { kind: 'toast', mode: 'float', key: 'toast' + S.toast.id };
   if (S.fullscreen) return null;
-  const save = C.pwSaveCard(t);
   if (save) return { kind: 'pwsave', mode: 'float', key: 'pwsave' + save.id, data: save };
   if (S.summary) return { kind: 'summary', mode: 'float', key: 'summary' };
   if (S.match.on) return { kind: 'matchbar', mode: 'float', key: 'matchbar' };

@@ -575,7 +575,7 @@
   // ---------- actions ----------
   const eye = (open) => { const b = root.querySelector('[data-v=peek]'); const s = open ? t('Hide the password') : t('Show the password'); b.innerHTML = icon(open ? 'i-eyeoff' : 'i-eye', 16); b.title = s; b.setAttribute('aria-label', s); };
   const typed = (s) => (s === 'true' ? true : s === 'false' ? false : s);
-  function act(a, v) {
+  function act(a, v, keys) {
     const send = solby.send;
     const [first, second] = String(v == null ? '' : v).split(/:(.*)/s);
     const box = $('box');
@@ -613,7 +613,7 @@
         const id = ST.layer.data && ST.layer.data.id;
         if (first === 'peek') { const el = $('pwpass'); if (el.dataset.open) { delete el.dataset.open; el.textContent = '••••••••••'; eye(false); return undefined; } }
         if (first === 'pass') return send('pw', { act: 'copy', id: second, what: first });
-        return send('pw', { act: first, id: second || id, user: $('pwuser') ? $('pwuser').value : '' });
+        return send('pw', { act: first, keys: !!keys, id: second || id, user: $('pwuser') ? $('pwuser').value : '' });
       }
       case 'cert': return ST.perm && send('perm', { id: ST.perm.id, allow: true, cert: v });
       case 'guard': return send('guard', v);
@@ -638,7 +638,7 @@
     if (e.target.id === 'backdrop') { solby.send('pop:close'); return; }
     const b = e.target.closest('[data-a]');
     if (b && b.dataset.a === 'fav-open' && (e.ctrlKey || e.metaKey)) { solby.send('fav', { act: 'open', id: +b.dataset.v, how: 'tab' }); return; }
-    if (b && !b.disabled) act(b.dataset.a, b.dataset.v);
+    if (b && !b.disabled) act(b.dataset.a, b.dataset.v, e.detail === 0); // detail 0: pressed with Enter or the space bar
   });
   root.addEventListener('auxclick', (e) => { const b = e.target.closest('[data-a=fav-open]'); if (b && e.button === 1) solby.send('fav', { act: 'open', id: +b.dataset.v, how: 'tab' }); });
   root.addEventListener('contextmenu', (e) => { if (e.target.id === 'backdrop') { e.preventDefault(); solby.send('pop:close'); } });

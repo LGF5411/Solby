@@ -19,6 +19,7 @@ if (/^https?:$/.test(location.protocol)) {
   const CLIENT = /client|customer|member|ident|personal.?(code|id|number)|клиент|клієнт|klien|isikukood/;
   const OTHER = /search|query|newsletter|subscri|coupon|promo|captcha|first.?name|last.?name|full.?name|surname|family.?name|given.?name|birth|street|\bcity|\bzip|post.?code|postal|comment|message|subject|amount|iban|поиск|пошук|рассыл|розсил|подпис|підпис|капч|фамили|прізвищ|отчеств|город|индекс|комментар|коментар|\botsi|uudiski|eesnimi|perekonnanimi|\blinn|sõnum/;
   const CODE = /(^|[^a-z])(otp|totp|2fa|mfa|pin|cvc|cvv|cvn|csc|tan|sms)\d?([^a-z]|$)|one.?time|(security|card|verif\w*|auth\w*|confirm\w*).?code|(^|[^а-яёіїє])(пин|пін|смс|код)([^а-яёіїє]|$)|одноразов|(kinnitus|turva|pin|sms).?kood|ühekord/;
+  const LONE = /(^|[^a-z])(code|kood|smscode)([^a-z]|$)/; // only for a password field: a text field "client code" is a login name
   const NEW = /(^|[^a-z])new([^a-z]|$|pass|pwd)|creat|choose|нов(ый|ий|ого)|придума|вигада|\buu(s|t|e)\b/;
   const OLD = /(^|[^a-z])(old|current|curr|existing)([^a-z]|$|pass|pwd)|текущ|стар(ый|ий|ого)|нынешн|действующ|поточн|чинн|praegu|\bvana|kehtiv|senine/;
   const REPEAT = /confirm|repeat|again|re.?(type|enter)|verify|(pass\w*|pwd|parool|пароль).?2|повтор|подтвер|підтвер|(ещё|еще|ще) раз|korda|kinnita|uuesti|wiederhol/;
@@ -77,7 +78,7 @@ if (/^https?:$/.test(location.protocol)) {
     const ac = auto(el);
     if (/cc-|one-time-code/.test(ac) || (el.maxLength > 0 && el.maxLength < 5)) return true;
     if (/(current|new)-password/.test(ac)) return false;
-    return attr(el, 'inputmode') === 'numeric' || /^(\[0-9\]|\\d)/.test(attr(el, 'pattern')) || CODE.test(names(el));
+    return attr(el, 'inputmode') === 'numeric' || /^(\[0-9\]|\\d)/.test(attr(el, 'pattern')) || CODE.test(names(el)) || (el.type === 'password' && LONE.test(names(el)));
   };
 
   // Every text and password field of this frame in reading order, shadow roots included.
@@ -286,7 +287,7 @@ if (/^https?:$/.test(location.protocol)) {
     const el = field;
     const g = el && el.isConnected && groups().find((x) => (x.user === el || x.run.includes(el)) && !x.quiet);
     follow(g ? el : null);
-    if (!g) return hush();
+    if (!g || (el === g.again && g.fresh && g.fresh.value)) return hush(); // the repeat of a password the person made up
     last = el;
     const r = el.getBoundingClientRect();
     const y = r.top + r.height / 2;
@@ -295,7 +296,7 @@ if (/^https?:$/.test(location.protocol)) {
     const max = kind !== 'user' ? Math.min(...[g.fresh || g.cur, g.again].filter((x) => x && x.maxLength > 0).map((x) => x.maxLength)) : 0;
     const m = {
       kind, rect: { x: r.x, y: r.y, w: r.width, h: r.height }, text: kind === 'user' ? el.value.slice(0, 200) : '', filled: !!el.value, by,
-      off: inner ? spot : null, max: Number.isFinite(max) ? max : 0, joins: !!g.fresh, again: !anew
+      off: inner ? spot : null, max: Number.isFinite(max) ? max : 0, user: kind === 'user' ? '' : userOf(g).slice(0, 200), joins: !!g.fresh, again: !anew
     };
     const sig = JSON.stringify([kind, m.rect, m.text, m.filled]);
     if (!anew && sig === sent) return;
@@ -312,8 +313,11 @@ if (/^https?:$/.test(location.protocol)) {
     rest = setTimeout(tell, 160);
   };
   const aim = (e) => { if (e.isTrusted) { const z = webFrame.getZoomFactor(); spot = { x: e.screenX - e.clientX * z, y: e.screenY - e.clientY * z }; } };
-  let followed = [];
+  let followed = [], pulse = 0, was = 0;
   const follow = (el) => {
+    // Pictures and fonts that come late push the field down without any event. Watched only while it has the caret.
+    clearInterval(pulse);
+    if (el) pulse = setInterval(() => { if (!sent || !field) return; const r = field.getBoundingClientRect(), now = r.x + r.y * 7919 + r.width * 31; if (now !== was) { was = now; tell(); } }, 250);
     const want = el ? [window, el.getRootNode()].filter((x) => x !== document) : [];
     if (want.length === followed.length && want.every((x, i) => x === followed[i])) return;
     const hear = (what, list) => list.forEach((x) => {
@@ -372,6 +376,9 @@ if (/^https?:$/.test(location.protocol)) {
   let act = null;
   let said = { key: '', at: 0 };
   let named = '';
+  let waits = 0; // since when a sent password waits for the site's answer
+  // The form is still here a moment later and the person does something else on the page: they were not let in.
+  const goesOn = () => { if (waits && performance.now() - waits > 700 && some) { waits = 0; ipcRenderer.send('pw:retry'); } };
 
   const looksLikeName = (s) => /^\S+@\S+\.\S+$/.test(s) || /^\+?\d[\d ()-]{5,}$/.test(s);
   const userOf = (g) => {
@@ -394,7 +401,7 @@ if (/^https?:$/.test(location.protocol)) {
     const key = JSON.stringify(act.got);
     if (key === said.key && now - said.at < 1500) return; // a double click, or Enter, which also presses the form's button
     said = { key, at: now };
-    if (act.got.pass) return ipcRenderer.send('pw:submit', act.got);
+    if (act.got.pass) { waits = now; return ipcRenderer.send('pw:submit', act.got); }
     named = act.got.user;
     ipcRenderer.send('pw:name', act.got);
   };
@@ -438,6 +445,7 @@ if (/^https?:$/.test(location.protocol)) {
   };
   const onClick = (e) => {
     if (!e.isTrusted) return;
+    goesOn();
     hurry();
     const path = e.composedPath();
     if (!(some || typed.size) || !path[0].closest || path[0].closest('input:not([type=submit]):not([type=image]):not([type=button]), select, textarea, label')) return;
@@ -482,9 +490,9 @@ if (/^https?:$/.test(location.protocol)) {
   const onInput = (e) => {
     const el = e.composedPath()[0];
     if (!e.isTrusted || !el || !isField(el)) return;
-    if (isPass(el)) { secret.add(el); if (el.value) typed.set(el, el.value); else typed.delete(el); }
+    if (isPass(el)) { goesOn(); secret.add(el); if (el.value) typed.set(el, el.value); else typed.delete(el); }
     act = null;
-    if (el === field) tell();
+    if (el === field) { by = 'type'; if (sent) tell(); } // a field that is not for signing in does not become one by typing
   };
 
   // ---------- filling ----------
@@ -604,6 +612,7 @@ if (/^https?:$/.test(location.protocol)) {
     const s = { pass: pass.length > 0, user: list.some((g) => g.user && !g.fresh && !g.quiet), fresh: pass.length > 0 && pass.every((g) => g.fresh) };
     // Every password came filled in by the page: that is a page of settings (Wi-Fi in a router), not a sign-in that failed.
     if (pass.length && pass.every((g) => g.run.every((x) => x.value && !typed.has(x)))) s.set = true;
+    if (s.fresh && waits) s.empty = pass.every((g) => g.run.every((x) => !x.value)); // the form took the new password and emptied itself
     const sig = JSON.stringify(s);
     if (sig !== (told || '{"pass":false,"user":false,"fresh":false}')) { told = sig; ipcRenderer.send('pw:state', s); }
     if (field) { if (field.isConnected) tell(); else { field = null; follow(null); hush(); } }

@@ -48,8 +48,6 @@ function wire(wc, t) {
   const id = wc.id + ':';
   const clear = () => {
     const l = bag(t).left;
-    // The form was still there and the person went on by hand ("Forgot the password?"): it was refused.
-    if (l && l.wc === wc && l.state === 'wait' && again(bag(t), l) && (t.touch || 0) > l.at + 400) l.state = 'no';
     if (l && l.wc === wc) l.moved = true;
     for (const k of bag(t).forms.keys()) if (k.startsWith(id)) bag(t).forms.delete(k);
     if (at && at.wc === wc) drop();
@@ -79,7 +77,7 @@ function spot(a) {
   const r = { x: a.rect.x * z, y: a.rect.y * z, w: a.rect.w * z, h: a.rect.h * z };
   const b = a.t.view.getBounds();
   if (!a.f.parent) { r.x += b.x; r.y += b.y; } else if (a.off) { const c = C.win.getContentBounds(); r.x += a.off.x - c.x; r.y += a.off.y - c.y; } else return null;
-  return r.x + r.w > b.x && r.x < b.x + b.width && r.y + r.h > b.y && r.y + r.h < b.y + b.height ? r : null;
+  return r.x + r.w > b.x && r.x < b.x + b.width && r.y + r.h > b.y && r.y < b.y + b.height ? r : null;
 }
 
 function choices(a) {
@@ -89,7 +87,10 @@ function choices(a) {
   // A page can put the caret into its field by itself. Then only its own accounts show; those of a neighbour address (www. for
   // game. of one site) wait for a click or a key, or a game with "arrows and Enter" would get a password for nothing.
   const all = V.find(a.origin + '/').filter((x) => x.exact || a.by !== 'page');
-  const list = all.filter((x) => !typed || x.user.toLowerCase().includes(typed));
+  let list = all.filter((x) => !typed || x.user.toLowerCase().includes(typed));
+  // On the password step the account already named on the page comes first, or arrow and Enter would send another one's.
+  const mine = (a.kind === 'user' ? '' : a.user).trim().toLowerCase();
+  if (mine) list = list.filter((x) => x.user.toLowerCase() === mine).concat(list.filter((x) => x.user.toLowerCase() !== mine));
   // The name is already there in full: nothing to suggest, unless the person clicks into the field to choose another.
   if (typed && a.by !== 'click' && list.some((x) => x.user.toLowerCase() === typed)) return [];
   return typed && a.by === 'click' && list.some((x) => x.user.toLowerCase() === typed) ? all : list;
@@ -194,7 +195,9 @@ function sent(w, m) {
   const made = it && (it.pass === pass || (m.fresh && !it.sent)) ? it : null;
   const own = all.filter((x) => x.exact && !(made && x.id === made.id));
   const named = own.filter((x) => x.user);
-  const prev = made && (own.find((x) => old && V.secret(x.id) === old) || (user ? own.find((x) => V.twin(w.origin, user, made.id) === x.id) : named.length === 1 && named[0]));
+  // The account whose password this is: for certain by the old password or the name, or as a guess when there is only one.
+  const sure = made && (own.find((x) => old && V.secret(x.id) === old) || (user && own.find((x) => V.twin(w.origin, user, made.id) === x.id)));
+  const prev = sure || (made && !user && named.length === 1 && named[0]);
   if (made) {
     try {
       if (made.pass !== pass) { V.edit(made.id, { pass }); made.pass = pass; }
@@ -206,10 +209,11 @@ function sent(w, m) {
   const is = V.look({ origin: w.origin, user: user || (prev ? prev.user : ''), pass, old });
   if (!is) return;
   if (is.kind === 'same' && !prev) { try { V.put({ origin: w.origin, user, pass }); } catch (e) { /* only the date of use, or a name that was missing */ } b.left = null; C.broadcast(); return; }
-  if (!on('savePass') || V.never(w.origin)) return;
+  if (!sure && (!on('savePass') || V.never(w.origin))) return;
   const names = own.map((x) => x.user);
   b.left = {
     id: ++seq, origin: w.origin, pass, old, at: C.now(), state: 'wait', wc: w.wc, fresh: !!m.fresh, made: made ? made.id : 0,
+    prev: sure ? sure.id : 0,
     user: user || (prev ? prev.user : is.id ? V.get(is.id).user : '') || (names.length === 1 ? names[0] : '')
   };
   later(w.t);
@@ -223,7 +227,18 @@ function later(t) {
 
 // The same sort of form as the one that was sent, still there or back again: the site did not let the person in.
 // A form for changing the password, or a field that came filled in (Wi-Fi in a router), stands behind the sign-in.
-const again = (b, x) => [...b.forms.values()].some((f) => f.pass && !f.set && f.fresh === x.fresh && f.wc === x.wc && C.siteOf(f.origin) === C.siteOf(x.origin));
+// Neither does a form for a new password that emptied itself without a new page: it took it.
+const again = (b, x) => [...b.forms.values()].some((f) => f.pass && !f.set && f.fresh === x.fresh && !(x.fresh && f.empty && !x.moved) && f.wc === x.wc && C.siteOf(f.origin) === C.siteOf(x.origin));
+
+// The person chose Solby's strong password for an account they have, and the site took it: no more questions.
+function accepted(t, x) {
+  const was = V.secret(x.prev);
+  if (was === null || !tried(() => V.edit(x.prev, { pass: x.pass }))) return false;
+  tried(() => V.remove(x.made));
+  t.pw.left = null;
+  C.toast(C.t('Password updated'), 'i-key', { label: C.t('Undo'), run: () => tried(() => V.edit(x.prev, { pass: was })) });
+  return true;
+}
 
 // state: wait → ask (the card) → folded (only the key in the address bar); no: refused, most likely.
 function judge(t) {
@@ -231,12 +246,14 @@ function judge(t) {
   const left = b && b.left;
   if (!left || !S.tabs.includes(t)) return;
   const age = C.now() - left.at;
-  if (age > FORGET) { b.left = null; C.broadcast(); return; }
+  if (age > FORGET && left.state !== 'ask') { b.left = null; C.broadcast(); return; }
   if (left.state === 'wait') {
     if (t.loading && age < 20000) { later(t); return; }
     for (const [k, x] of b.forms) if (gone(x.f)) b.forms.delete(k);
-    if (!again(b, left)) { left.state = 'ask'; left.shown = C.now(); } else if (left.moved) left.state = 'no';
-  } else if (left.state === 'ask' && C.now() - left.shown > FOLD && !C.overlay.webContents.isFocused()) left.state = 'folded';
+    if (again(b, left)) { if (left.moved) left.state = 'no'; } else if (left.prev && accepted(t, left)) return; else { left.state = 'ask'; left.shown = 0; }
+  }
+  // The clock runs only while the card can be seen.
+  if (left.state === 'ask' && !left.shown) { if (t.id === S.active) left.shown = C.now(); } else if (left.state === 'ask' && C.now() - left.shown > FOLD && !C.overlay.webContents.isFocused()) left.state = 'folded';
   C.broadcast();
   clearTimeout(b.timer);
   b.timer = setTimeout(() => judge(t), left.state === 'wait' ? 5000 : 15000);
@@ -299,6 +316,7 @@ function openKeys() {
   const t = C.activeTab();
   if (!t || !t.pw) return;
   const x = t.pw.left;
+  if (x && x.state === 'ask') { x.state = 'folded'; C.focusPage(); C.broadcast(); return; }
   if (x && (/ask|folded/.test(x.state) || !(keyInfo(t) || {}).n)) { t.pw.left.state = 'ask'; t.pw.left.shown = C.now(); S.pop = null; later(t); C.broadcast(); return; }
   const f = formOf(t);
   if (!f) return;
@@ -317,7 +335,7 @@ function fromCard(d) {
   else if (d.act === 'all') { S.pwCard = null; C.openPage('passwords'); }
   else if (d.act === 'pick') {
     const inPop = S.pop && S.pop.kind === 'keys';
-    if (!inPop && C.now() - shown < CALM) return;
+    if (!inPop && !d.keys && C.now() - shown < CALM) return;
     const w = inPop ? keysFor : at && S.pwCard && at.key === S.pwCard.key ? at : null;
     if (inPop) S.pop = null;
     if (!w || !fill(w, Number(d.id))) C.broadcast();
@@ -577,10 +595,10 @@ function setupPasswords() {
   });
   hear('pw:state', (w, m) => {
     const f = bag(w.t).forms;
-    if (m.pass || m.user) f.set(w.key, { t: w.t, f: w.f, origin: w.origin, wc: w.wc, pop: w.pop, key: w.key, pass: !!m.pass, user: !!m.user, fresh: !!m.fresh, set: !!m.set }); else f.delete(w.key);
+    if (m.pass || m.user) f.set(w.key, { t: w.t, f: w.f, origin: w.origin, wc: w.wc, pop: w.pop, key: w.key, pass: !!m.pass, user: !!m.user, fresh: !!m.fresh, set: !!m.set, empty: !!m.empty }); else f.delete(w.key);
     // The form came back with an error after a moment of "Signing in…": it was refused after all.
     const l = bag(w.t).left;
-    if (l && l.state === 'ask' && C.now() - l.shown < 15000 && again(bag(w.t), l) && !C.overlay.webContents.isFocused()) l.state = 'no';
+    if (l && l.state === 'ask' && C.now() - (l.shown || C.now()) < 15000 && again(bag(w.t), l) && !C.overlay.webContents.isFocused()) l.state = 'no';
     later(w.t);
     C.broadcast();
   });
@@ -588,21 +606,24 @@ function setupPasswords() {
     const r = m.rect || {};
     if (!/^(user|pass|new)$/.test(m.kind)) return;
     at = Object.assign(w, {
-      kind: m.kind, rect: { x: num(r.x), y: num(r.y), w: num(r.w), h: num(r.h) }, text: str(m.text, 200), filled: !!m.filled, by: str(m.by, 8), joins: !!m.joins, max: Math.max(0, num(m.max)),
+      kind: m.kind, rect: { x: num(r.x), y: num(r.y), w: num(r.w), h: num(r.h) }, text: str(m.text, 200), user: str(m.user, 200), filled: !!m.filled, by: str(m.by, 8), joins: !!m.joins, max: Math.max(0, num(m.max)),
       off: m.off && Number.isFinite(m.off.x) && Number.isFinite(m.off.y) ? { x: m.off.x, y: m.off.y } : null
     });
-    if (m.by !== 'page' && !m.again && mute.until === Infinity) mute = { key: '', until: 0 }; // closed with Esc, but now it is another field or another press
+    // Closed with Esc or just filled, but now it is another field or another press.
+    if (!m.again && (m.by !== 'page' || mute.until !== Infinity)) mute = { key: '', until: 0 };
     offer();
   });
   hear('pw:blur', (w, m) => {
     if (!at || at.key !== w.key) return;
     at.left = true;
+    at.away = !!m.away;
     // away: the whole page lost the keyboard, perhaps to the card itself, so look again in a moment.
     if (!m.away && S.pwCard) { S.pwCard = null; C.broadcast(); }
     setTimeout(settle, m.away ? 180 : 450);
   });
   hear('pw:name', (w, m) => { const user = str(m.user, 400).trim(); if (user) bag(w.t).name = { user, site: C.siteOf(w.origin), at: C.now() }; });
   hear('pw:submit', sent);
+  hear('pw:retry', (w) => { const l = bag(w.t).left; if (l && l.state === 'wait') l.state = 'no'; });
   // The page cut the strong password down to what it allows: that is the password now.
   hear('pw:cut', (w, m) => { const x = bag(w.t).made; if (x && x.origin === w.origin && m.length > 0 && m.length < x.pass.length) { x.pass = x.pass.slice(0, m.length); tried(() => V.edit(x.id, { pass: x.pass })); } });
   hear('pw:filled', (w, m) => { const u = bag(w.t).used; if (u && m.pass && u.origin === w.origin && !w.t.private) { V.touch(u.id); face(w.t, w.origin); } }); // private tabs leave no date behind
@@ -614,7 +635,7 @@ function setupPasswords() {
 
 function settle() {
   if (!at || !at.left || (C.overlay && C.overlay.webContents.isFocused())) return;
-  if (mute.key === at.key) mute = { key: '', until: 0 };
+  if (mute.key === at.key && !at.away) mute = { key: '', until: 0 }; // another tab or window is not another field
   drop();
 }
 

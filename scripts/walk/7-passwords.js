@@ -321,7 +321,7 @@ module.exports = async ({ C, S, base, step, ok, until, shell, over, page, wait }
     ok(mine().includes('anna@example.com|Works-1') && kind() !== 'pwsave', 'the password that works stays, and nobody asks', [mine(), kind()]);
     ok(V().list().some((x) => !x.user && x.origin === o), 'the new one waits apart, without a name');
     C.closeTab(t.id, true);
-    // The same, but the site agrees: then the question comes, and can be taken back.
+    // The same, but the site agrees: the new one takes its place without a question, and that can be taken back.
     t = await go('/signup', 'Sign up');
     await type('u', 'anna@example.com', t);
     await click('#p', t);
@@ -330,9 +330,7 @@ module.exports = async ({ C, S, base, step, ok, until, shell, over, page, wait }
     await press('make');
     await until(async () => (await page('document.getElementById("p").value', t)) === pass);
     await click('#go', t);
-    ok(await until(() => kind() === 'pwsave'), 'an accepted one is asked about');
-    await press('save');
-    ok(await until(() => mine().includes('anna@example.com|' + pass)) && !mine().includes('|' + pass), 'it takes the place of the old one, without a double', mine());
+    ok(await until(() => mine().includes('anna@example.com|' + pass)) && !mine().includes('|' + pass) && kind() !== 'pwsave', 'an accepted one takes the place of the old one, without a question or a double', [mine(), kind()]);
     ok(await until(() => S.toastRun), 'with a way back');
     S.toastRun();
     ok(await until(() => mine().includes('anna@example.com|Works-1')), 'that works');
@@ -391,4 +389,61 @@ module.exports = async ({ C, S, base, step, ok, until, shell, over, page, wait }
     C.openPage('passwords');
     ok(await until(() => page('[...document.querySelectorAll(".acc img")].some((x) => x.src.startsWith("data:")) && ![...document.images].some((x) => /^http/.test(x.src))')), 'and the page of passwords shows it without asking the network');
   });
+
+  // ---------- everyday life ----------
+  await step('p25-order', async () => {
+    const o = named('two');
+    V().put({ origin: o, user: 'boris@x.ee', pass: 'Boris-1' });
+    await wait(20);
+    V().put({ origin: o, user: 'anna@x.ee', pass: 'Anna-1' });
+    const t = C.addTab({ url: o + '/login' });
+    await until(() => !t.loading && t.title === 'Login');
+    await type('u', 'boris@x.ee', t);
+    await click('#p', t);
+    ok(await until(() => S.pwCard && S.pwCard.items.length > 1) && S.pwCard.items[0].user === 'boris@x.ee', 'on the password step the account already named comes first', S.pwCard && S.pwCard.items);
+    C.closeTab(t.id, true);
+  }, 300);
+
+  await step('p26-in-place', async () => {
+    const o = named('app');
+    V().put({ origin: o, user: 'greta', pass: 'Old-one-1' });
+    let t = C.addTab({ url: o + '/spa-change' });
+    await until(() => !t.loading && t.title === 'Settings of an app');
+    await wait(400);
+    await type('o', 'Old-one-1', t);
+    await type('p', 'New-one-22', t);
+    await type('p2', 'New-one-22', t);
+    await click('#go', t);
+    ok(await until(() => kind() === 'pwsave') && C.pwSaveCard(t).user === 'greta', 'a form that stays but took the new password is noticed', kind());
+    await press('save');
+    await until(() => V().find(o + '/').some((x) => V().secret(x.id) === 'New-one-22'));
+    C.closeTab(t.id, true);
+    // A wrong password in an app that changes its view without loading anything.
+    t = C.addTab({ url: o + '/spa-lost' });
+    await until(() => !t.loading && t.title === 'App lost');
+    await wait(400);
+    await type('u', 'greta', t);
+    await type('p', 'mistyped', t);
+    await click('#go', t);
+    await wait(1500);
+    await click('#lost', t);
+    await until(() => page('document.title', t).then((x) => x === 'Reset'));
+    await wait(1800);
+    ok(kind() !== 'pwsave', 'and a wrong one is not offered after "Forgot it?" inside the app', kind());
+    C.closeTab(t.id, true);
+  }, 300);
+
+  await step('p27-find-bar', async () => {
+    const t = await open('/login', 'Login');
+    C.handleKey({ type: 'keyDown', key: 'f', code: 'KeyF', control: true }, 'page');
+    await until(() => S.pop && S.pop.kind === 'find' && S.overlayOn);
+    await wait(300);
+    t.view.webContents.focus(); // a real press takes the keyboard from the bar, an event sent by a test does not
+    await click('#u', t);
+    ok(await until(() => kind() === 'pw'), 'the list shows with the find bar open', kind());
+    C.handleKey({ type: 'keyDown', key: 'Escape', code: 'Escape' }, 'page');
+    ok(await until(() => kind() === 'find'), 'and the bar comes back after it', kind());
+    C.closePop();
+    C.closeTab(t.id, true);
+  }, 0);
 };
