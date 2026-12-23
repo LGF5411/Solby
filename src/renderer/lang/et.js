@@ -73,7 +73,7 @@
     'Never here': 'Siin mitte kunagi', 'Fill in on this page': 'Täida sellel lehel', 'Copy the name': 'Kopeeri nimi', 'Copy the password': 'Kopeeri parool', 'Strong password is in place and saved': 'Tugev parool on väljal ja salvestatud',
     'The password could not be saved': 'Parooli ei õnnestunud salvestada', 'Password updated': 'Parool uuendatud', 'Password saved': 'Parool salvestatud', 'Show all': 'Näita kõiki', 'Solby will not ask about passwords on {host}': 'Solby ei küsi enam paroolide kohta saidil {host}',
     'Name copied': 'Nimi kopeeritud', 'Password copied. Solby will wipe it from the clipboard in a minute': 'Parool kopeeritud. Minuti pärast kustutab Solby selle lõikelaualt', 'Fill in a saved password': 'Sisesta salvestatud parool', 'Make a strong password': 'Loo tugev parool', 'Solby wants to be sure it is you': 'Solby soovib veenduda, et see oled sina',
-    'Password removed': 'Parool eemaldatud',
+    'Password deleted': 'Parool kustutatud',
     'Solby {v} is ready': 'Solby {v} on valmis', 'Solby {v} is out': 'Solby {v} on väljas', 'It did not install by itself. Click to download it.': 'Ise ei paigaldunud. Klõpsa, et alla laadida.', 'Version {v} did not install by itself.': 'Versioon {v} ei paigaldunud ise.', 'Download': 'Laadi alla', 'Installs when you close Solby. Click to restart now.': 'Paigaldatakse, kui Solby suled. Klõpsa, et kohe taaskäivitada.', 'Settings': 'Seaded', 'Developer tools': 'Arendaja tööriistad',
 
     // uus vahekaart

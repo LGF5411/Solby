@@ -74,7 +74,7 @@
     'Never here': 'Здесь никогда', 'Fill in on this page': 'Подставить на этой странице', 'Copy the name': 'Скопировать имя', 'Copy the password': 'Скопировать пароль', 'Strong password is in place and saved': 'Надёжный пароль подставлен и сохранён',
     'The password could not be saved': 'Не получилось сохранить пароль', 'Password updated': 'Пароль обновлён', 'Password saved': 'Пароль сохранён', 'Show all': 'Показать все', 'Solby will not ask about passwords on {host}': 'Solby больше не спросит о паролях на {host}',
     'Name copied': 'Имя скопировано', 'Password copied. Solby will wipe it from the clipboard in a minute': 'Пароль скопирован. Через минуту Solby сотрёт его из буфера', 'Fill in a saved password': 'Подставить сохранённый пароль', 'Make a strong password': 'Придумать надёжный пароль', 'Solby wants to be sure it is you': 'Solby хочет убедиться, что это ты',
-    'Password removed': 'Пароль удалён',
+    'Password deleted': 'Пароль удалён',
     'Solby {v} is ready': 'Solby {v} готов', 'Solby {v} is out': 'Вышел Solby {v}', 'It did not install by itself. Click to download it.': 'Сам не установился. Нажми, чтобы скачать.', 'Version {v} did not install by itself.': 'Версия {v} сама не установилась.', 'Download': 'Скачать', 'Installs when you close Solby. Click to restart now.': 'Установится, когда закроешь Solby. Нажми, чтобы перезапустить сейчас.', 'Settings': 'Настройки', 'Developer tools': 'Инструменты разработчика',
 
     // новая вкладка

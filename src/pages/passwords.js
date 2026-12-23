@@ -268,6 +268,7 @@
     const i = found().findIndex((x) => x.id === id);
     if (i < 0) return;
     if (i >= room) { room = i + 50; draw(); }
+    sight();
     const el = $('body').querySelector('.on');
     if (el) el.scrollIntoView({ block: 'nearest' });
   }

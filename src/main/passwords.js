@@ -436,7 +436,7 @@ function pwRemove(id) {
   if (token) removed(token);
 }
 function removed(token) {
-  C.toast(C.t('Password removed'), 'i-trash', { label: C.t('Undo'), run: () => { if (tried(() => V.restore(token)) === null) setTimeout(() => removed(token), 3000); } }); // not written down: offered once more
+  C.toast(C.t('Password deleted'), 'i-trash', { label: C.t('Undo'), run: () => { if (tried(() => V.restore(token)) === null) setTimeout(() => removed(token), 3000); } }); // not written down: offered once more
 }
 
 let brought = ''; // the file the last import came from: it holds every password in the open

@@ -73,7 +73,7 @@
     'Never here': 'Тут ніколи', 'Fill in on this page': 'Підставити на цій сторінці', 'Copy the name': 'Скопіювати ім’я', 'Copy the password': 'Скопіювати пароль', 'Strong password is in place and saved': 'Надійний пароль підставлено й збережено',
     'The password could not be saved': 'Не вдалося зберегти пароль', 'Password updated': 'Пароль оновлено', 'Password saved': 'Пароль збережено', 'Show all': 'Показати всі', 'Solby will not ask about passwords on {host}': 'Solby більше не питатиме про паролі на {host}',
     'Name copied': 'Ім’я скопійовано', 'Password copied. Solby will wipe it from the clipboard in a minute': 'Пароль скопійовано. За хвилину Solby зітре його з буфера', 'Fill in a saved password': 'Підставити збережений пароль', 'Make a strong password': 'Придумати надійний пароль', 'Solby wants to be sure it is you': 'Solby хоче переконатися, що це ти',
-    'Password removed': 'Пароль видалено',
+    'Password deleted': 'Пароль видалено',
     'Solby {v} is ready': 'Solby {v} готовий', 'Solby {v} is out': 'Вийшов Solby {v}', 'It did not install by itself. Click to download it.': 'Сам не встановився. Натисни, щоб завантажити.', 'Version {v} did not install by itself.': 'Версія {v} сама не встановилася.', 'Download': 'Завантажити', 'Installs when you close Solby. Click to restart now.': 'Встановиться, коли закриєш Solby. Натисни, щоб перезапустити зараз.', 'Settings': 'Налаштування', 'Developer tools': 'Інструменти розробника',
 
     // нова вкладка
