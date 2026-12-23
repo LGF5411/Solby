@@ -102,6 +102,7 @@ module.exports = async ({ C, S, base, step, ok, until, shell, over, page, wait }
     ok(!t.film, 'an unknown site is an ordinary page');
     C.film.choose(t, true);
     ok(await until(() => t.film) && C.settings.data.filmOn.includes('solby-test.com') && await until(() => said().some((m) => m.c === 'stay' && m.stay.includes('solby-test.com'))), 'until the person says otherwise', C.settings.data.filmOn);
+    await until(() => t.film.met && S.filmFocus === t.film.id); // the film takes the keyboard when it opens, and that closes a card
     C.openPop('site', S.anchors.site);
     ok(await until(() => over('document.getElementById("box").textContent').then((x) => /Edge/.test(x))), 'the card behind the lock says who shows the page');
     await press('[data-a=film]');

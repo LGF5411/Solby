@@ -45,6 +45,8 @@ namespace Solby.Cinema {
     public static readonly bool Debug = Environment.GetEnvironmentVariable("SOLBY_CINEMA_DEBUG") == "1";
     public static HashSet<string> Keys = new HashSet<string>();
     public static string[] Stay = new string[0];
+    public static HashSet<string> Risky = new HashSet<string>(); // endings of files that are programs
+    public static string Downloads = "";
 
     public static bool Home(string url) {
       if (!Uri.TryCreate(url, UriKind.Absolute, out var u)) return false;
@@ -74,36 +76,54 @@ namespace Solby.Cinema {
         while ((line = r.ReadLine()) != null) { var s = line; ui.BeginInvoke((Action)(() => Obey(s))); }
       }
       ui.BeginInvoke((Action)End); // Solby is gone
+      Thread.Sleep(4000); // and nothing may keep this program: an update replaces its files
+      Environment.Exit(0);
     }
 
-    void End() { foreach (var p in panes.Values.ToArray()) p.Quit(); ExitThread(); }
+    void End() { try { foreach (var p in panes.Values.ToArray()) p.Quit(); } finally { ExitThread(); } }
 
     async void Obey(string line) {
       object id = null;
+      string c = null;
       try {
         var m = Pipe.Read(line);
-        var c = m["c"] as string;
+        c = m["c"] as string;
         m.TryGetValue("id", out id);
         var key = Convert.ToString(id);
         if (c == "start") {
           Rules.Keys = new HashSet<string>(Pipe.Strings(m["keys"]));
           Rules.Stay = Pipe.Strings(m["stay"]);
+          Rules.Risky = new HashSet<string>(Pipe.Strings(m["risky"]));
+          Rules.Downloads = m["downloads"] as string ?? "";
           env = CoreWebView2Environment.CreateAsync(null, (string)m["data"], new CoreWebView2EnvironmentOptions { Language = (string)m["lang"], IsCustomCrashReportingEnabled = true, AreBrowserExtensionsEnabled = false });
           await env;
           Pipe.Say("ready", null);
+          return;
+        }
+        if (c == "clear") { // the engine's own list of visited pages and its saved copies
+          var k = await (await env).CreateCoreWebView2ControllerAsync(ui.Handle);
+          CoreWebView2BrowsingDataKinds what = 0;
+          if ((bool)m["history"]) what |= CoreWebView2BrowsingDataKinds.BrowsingHistory | CoreWebView2BrowsingDataKinds.DownloadHistory;
+          if ((bool)m["cache"]) what |= CoreWebView2BrowsingDataKinds.DiskCache;
+          var since = Convert.ToDouble(m["since"]);
+          if (since > 0) await k.CoreWebView2.Profile.ClearBrowsingDataAsync(what, new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMilliseconds(since).ToLocalTime(), DateTime.Now);
+          else await k.CoreWebView2.Profile.ClearBrowsingDataAsync(what);
+          k.Close();
+          Pipe.Say("cleared", null);
           return;
         }
         if (c == "stay") { Rules.Stay = Pipe.Strings(m["stay"]); return; }
         if (c == "open") {
           var p = new Pane(id, new IntPtr(Convert.ToInt64(m["owner"])), (bool)m["private"]);
           panes[key] = p;
-          p.FormClosed += (s, e) => { panes.Remove(key); Pipe.Say("closed", id); };
+          // "closed" closes the tab for good, so it is said only when the page itself asked: Windows shutting down closes this window too.
+          p.FormClosed += (s, e) => { panes.Remove(key); Pipe.Say(p.ByPage ? "closed" : "gone", id, "kind", e.CloseReason.ToString()); };
           p.Rect(m);
           await p.Start(await env, (string)m["url"]);
           return;
         }
         if (panes.TryGetValue(key, out var pane)) await pane.Obey(c, m);
-      } catch (Exception e) { Pipe.Say("failed", id, "text", e.GetType().Name + ": " + e.Message); }
+      } catch (Exception e) { Pipe.Say(c == "open" || c == "start" ? "failed" : "trouble", id, "text", c + ", " + e.GetType().Name + ": " + e.Message); } // a small thing that did not work is no reason to close a film
     }
   }
 }

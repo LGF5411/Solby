@@ -388,7 +388,8 @@ function trustOnce(t) {
   const url = t && t.error && t.error.url;
   if (!url || !(t.error.code <= -200 && t.error.code > -300) || guard.known(C.hostOf(url))) return;
   const host = new URL(url).host;
-  if (S.certSeen && S.certSeen.host === host) S.certOk.set(host, S.certSeen.print);
+  if (C.film.wants(url, t)) C.film.doubt(C.hostOf(url)); // the engine of Edge never opens it
+  else if (S.certSeen && S.certSeen.host === host) S.certOk.set(host, S.certSeen.print);
   C.go(t, url);
 }
 
@@ -577,7 +578,8 @@ function privateSession() {
 
 // The last private tab is closed: nothing of it stays, not even in memory.
 function forgetPrivate() {
-  Object.assign(S.priv, { allow: [], pops: [], support: [], perms: {}, cards: {} });
+  Object.assign(S.priv, { allow: [], pops: [], support: [], perms: {}, cards: {}, filmOn: [], filmOff: [] });
+  C.film.rules();
   S.downloads = S.downloads.filter((d) => !d.secret || d.item);
   if (!C.priv) return;
   // A sign-in window opened by a private tab goes with it, or it would write into the cleaned place.
@@ -602,7 +604,8 @@ async function clearData(what) {
     C.saved.data.yesterday = C.saved.data.yesterday.filter((y) => (y.at || 0) < since);
     C.saved.save();
   }
-  if (w.cookies) { await C.ses.clearStorageData().catch(() => {}); await C.film.wipe(); }
+  if (w.cookies) { await C.ses.clearStorageData().catch(() => {}); if (!(await C.film.wipe())) C.toast(C.t('Could not delete everything: a file is in use. Restart Solby and try again'), 'i-alert'); }
+  C.film.clear(w, since);
   if (w.cache) { await C.ses.clearCache().catch(() => {}); await C.ses.clearCodeCaches({}).catch(() => {}); }
   if (w.perms) { Object.assign(C.settings.data, { perms: {}, allowHosts: [], popHosts: [] }); S.idCards = {}; S.certOk.clear(); }
   if (w.downloads) dlAct({ action: 'clear' });

@@ -19,7 +19,7 @@ const run = (part) => new Promise((done) => {
   const report = path.join(profile, 'walk.json');
   const env = Object.assign({}, process.env, { SOLBY_DEV: path.join(__dirname, 'walk.js'), SOLBY_PART: part, SOLBY_USERDATA: profile, SOLBY_OUT: report, SOLBY_SHOTS: /screens|passwords|film/.test(part) ? shots : '' });
   if (/film-live/.test(part)) env.SOLBY_CINEMA_DEBUG = '1';
-  if (/9-film/.test(part)) Object.assign(env, { SOLBY_FILM_HELPER: path.join(__dirname, 'fake-cinema.js'), SOLBY_FILM_NODE: process.execPath, SOLBY_FILM_LOG: path.join(profile, 'film.log') });
+  if (/9-film|film-safe/.test(part)) Object.assign(env, { SOLBY_FILM_HELPER: path.join(__dirname, 'fake-cinema.js'), SOLBY_FILM_NODE: process.execPath, SOLBY_FILM_LOG: path.join(profile, 'film.log') });
   const net = /net/.test(part);
   const named = net || /passwords|film/.test(part); // sites with names of their own: *.solby-test.com is this computer
   if (net) Object.assign(env, { SOLBY_SMOKE: '1', SOLBY_SIGNIN_TEST: 'accounts.solby-test.com' });
@@ -30,7 +30,7 @@ const run = (part) => new Promise((done) => {
   const hear = (d) => { said += d; };
   child.stdout.on('data', hear);
   child.stderr.on('data', hear);
-  const limit = setTimeout(() => { said += '\n[too long]'; child.kill('SIGKILL'); }, 150000);
+  const limit = setTimeout(() => { said += '\n[too long]'; child.kill('SIGKILL'); }, /film-live/.test(part) ? 330000 : 150000); // the live films wait for Windows itself
   child.on('exit', () => {
     clearTimeout(limit);
     let r = null;

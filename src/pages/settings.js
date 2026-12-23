@@ -59,7 +59,7 @@
       card(sw('matchAuto', 'Start with a full-screen game', S.watch ? '' : 'Works on Windows.'), sw('matchDeep', 'Unload tabs completely', 'Frees the most memory. Off: only tabs you have not opened for a while are unloaded, the rest just freeze.')) + foot(t('By hand: Ctrl+Shift+M.')),
 
     search: () => title('Search and start') + card(sel('search', 'Search with', S.engines.map((e) => [e.key, e.name])), sw('hints', 'Finish my words', 'What you type goes to the search engine while you type. Never in private tabs.')) +
-      (S.film ? h3('Protected films and music') + card(sw('film', 'Play Netflix, Spotify and the like', 'They open in the same tab, but with the engine of Edge that Windows keeps up to date: only it has the key to protected video. There you sign in separately, and Solby does not block ads or fill passwords.'),
+      (S.film ? h3('Protected films and music') + card(sw('film', 'Play Netflix, Spotify and the like', 'They open in the same tab, but with the engine of Edge that Windows keeps up to date: only it has the key to protected video. There you sign in separately, Microsoft SmartScreen checks the addresses, and Solby does not block ads or fill passwords.'),
         S.data.filmOn.length ? listOf('filmOn', 'Sites you added', '') : '', S.data.filmOff.length ? listOf('filmOff', 'Open as ordinary pages', '') : '') + foot(t('Any other site: click the lock by its address.')) : '') +
       (S.platform === 'win32' ? h3('Default browser') + card(go('defaultBrowser', 'Open links from other apps in Solby', t('Windows will show its own page: choose Solby there.'), 'Open')) : ''),
 

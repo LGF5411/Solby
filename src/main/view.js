@@ -58,6 +58,7 @@ function createWindow() {
   win.on('unmaximize', broadcast);
   win.on('leave-full-screen', () => { S.f11 = false; if (S.fullscreen) { S.fullscreen = false; exitPageFullscreen(); attach(); broadcast(); relayoutShell(); } });
   win.on('focus', () => { broadcast(); const t = C.activeTab(); if (t && t.slept) C.wake(t); });
+  if (WIN) win.hookWindowMessage(6, (w) => C.film.back(w.readUInt16LE(0))); // WM_ACTIVATE
   win.on('blur', () => { if (S.pop && S.pop.kind === 'ctx') closePop(); broadcast(); });
   win.on('close', (e) => { if (C.askBeforeQuit()) e.preventDefault(); });
   win.on('session-end', () => C.flushStores()); // Windows is shutting down and won't wait
@@ -199,7 +200,7 @@ function computeLayer() {
   // Somebody is correcting the name in the "Save?" card: a message must not take it away from under the hands.
   const busy = save && S.layerKey === 'pwsave:pwsave' + save.id && C.overlay.webContents.isFocused();
   if (S.toast && !busy) return { kind: 'toast', mode: 'float', key: 'toast' + S.toast.id };
-  if (S.fullscreen) return null;
+  if (S.fullscreen || (t && t.film && t.film.full)) return null; // only short messages over a film on the whole screen
   if (save) return { kind: 'pwsave', mode: 'float', key: 'pwsave' + save.id, data: save };
   if (S.summary) return { kind: 'summary', mode: 'float', key: 'summary' };
   if (S.match.on) return { kind: 'matchbar', mode: 'float', key: 'matchbar' };
@@ -365,7 +366,7 @@ function pub(t, n) {
     media: m && m.length ? { on: m.some((x) => x.playing), video: m.some((x) => x.video), pip: m.some((x) => x.pip) } : null,
     fading: !t.pinned && !t.audible && t.id !== S.active && n - t.seen >= C.FADE, asleep: !!(t.slept || (!t.view && t.parked)),
     blocked: t.blocked || null, error: t.error ? { code: String(t.error.code), desc: t.error.desc } : null,
-    site: C.siteOf(u), coming: !!t.want || (!!t.given && !t.came), secure: (/^https:/i.test(u) && !t.badCert) || internal, stopped: t.popups ? t.popups.length : 0, odd: !!t.odd, badCert: !!t.badCert, local: /^file:/i.test(u), internal, ads: t.ads, trk: t.trk,
+    site: C.siteOf(u), coming: !!t.want || (!!t.given && !t.came) || (!!t.film && !t.film.came), secure: (/^https:/i.test(u) && !t.badCert) || internal, stopped: t.popups ? t.popups.length : 0, odd: !!t.odd, badCert: !!t.badCert, local: /^file:/i.test(u), internal, ads: t.ads, trk: t.trk,
     canBack: !!t.canBack, canFwd: !!t.canFwd, lobby: C.hostOf(u) === C.LOBBY_HOST,
     supported: C.listOf(t, 'support').includes(C.siteOf(u)), zoom: t.zoom || 100, film: !!t.film, fav: !internal && !!C.favs.find(u)
   };

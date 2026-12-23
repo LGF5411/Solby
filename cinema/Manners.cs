@@ -1,12 +1,15 @@
 // The same manners for a page over a tab and for a sign-in window: what a site may open, where it may go, what it may ask.
 using System;
+using System.Collections.Generic;
 using System.Drawing;
+using System.IO;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 
 namespace Solby.Cinema {
   static class Manners {
-    public static void Teach(object id, CoreWebView2Environment env, CoreWebView2 web, bool secret, IntPtr owner) {
+    public static void Teach(object id, CoreWebView2Environment env, CoreWebView2 web, bool secret, IntPtr owner, Pane over) {
       var s = web.Settings;
       s.IsStatusBarEnabled = false;
       s.AreHostObjectsAllowed = false;
@@ -14,22 +17,37 @@ namespace Solby.Cinema {
       s.IsPasswordAutosaveEnabled = false;
       s.IsGeneralAutofillEnabled = false;
       s.AreDevToolsEnabled = Rules.Debug;
+      if (Directory.Exists(Rules.Downloads)) web.Profile.DefaultDownloadFolderPath = Rules.Downloads;
 
       web.NavigationStarting += (a, e) => {
-        var web1 = e.Uri.StartsWith("http:", StringComparison.OrdinalIgnoreCase) || e.Uri.StartsWith("https:", StringComparison.OrdinalIgnoreCase);
-        if (!web1) { if (!e.Uri.StartsWith("about:blank", StringComparison.OrdinalIgnoreCase)) e.Cancel = true; return; }
+        var net = e.Uri.StartsWith("http:", StringComparison.OrdinalIgnoreCase) || e.Uri.StartsWith("https:", StringComparison.OrdinalIgnoreCase);
+        if (!net) { if (!e.Uri.StartsWith("about:blank", StringComparison.OrdinalIgnoreCase)) e.Cancel = true; return; }
         // A link to another site: that is a page for Solby itself. Sign-in and payment places stay (Rules.Stay).
-        if (e.IsUserInitiated && !e.IsRedirected && !Rules.Home(e.Uri)) { e.Cancel = true; Pipe.Say("new", id, "url", e.Uri); }
+        // Only from the film's own pages: where a payment or a sign-in has led, its buttons go on working. Back and Reload count as the person's doing too.
+        if (e.IsUserInitiated && !e.IsRedirected && e.NavigationKind == CoreWebView2NavigationKind.NewDocument && Rules.Home(web.Source) && !Rules.Home(e.Uri)) { e.Cancel = true; Pipe.Say("new", id, "url", e.Uri); }
       };
 
       web.NewWindowRequested += async (a, e) => {
         if (!e.IsUserInitiated) { e.Handled = true; return; } // nobody clicked
         if (!e.WindowFeatures.HasSize) { e.Handled = true; Pipe.Say("new", id, "url", e.Uri); return; }
         using (e.GetDeferral()) { // a sign-in window: a real one, tied to the page that opened it
-          var w = new Popup(id, owner, secret, e.WindowFeatures);
-          e.NewWindow = await w.Start(env);
-          e.Handled = true;
+          e.Handled = true; // first: whatever goes wrong below, no window of the engine's own
+          var from = From(web, e);
+          var w = new Popup(id, owner, over, secret, e.WindowFeatures, from);
+          try { e.NewWindow = await w.Start(env); } catch (Exception x) { w.Dispose(); Pipe.Say("trouble", id, "text", x.GetType().Name + ": " + x.Message); }
         }
+      };
+
+      // A bad certificate: no "continue anyway" that Solby would know nothing about and mark with a lock. Its own page explains and offers a way.
+      web.ServerCertificateErrorDetected += (a, e) => e.Action = CoreWebView2ServerCertificateErrorAction.Cancel;
+      // Other programs are not started from here.
+      web.LaunchingExternalUriScheme += (a, e) => e.Cancel = true;
+      // Programs go through Solby, which asks about them. Other files stay here: this engine has the sign-in they need.
+      web.DownloadStarting += (a, e) => {
+        if (!Rules.Risky.Contains(Path.GetExtension(e.ResultFilePath).TrimStart('.').ToLowerInvariant())) return;
+        e.Cancel = true;
+        e.Handled = true;
+        Pipe.Say("file", id, "url", e.DownloadOperation.Uri);
       };
 
       web.PermissionRequested += (a, e) => {
@@ -37,23 +55,39 @@ namespace Solby.Cinema {
         e.Handled = true;
       };
     }
+
+    public static string Host(string url) => Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Host != "" ? u.Host : null;
+    // Who opened the window: the frame that did it, an advertisement inside the page included; an engine too old to tell names the page.
+    static string From(CoreWebView2 web, CoreWebView2NewWindowRequestedEventArgs e) {
+      try { var h = Host(e.OriginalSourceFrameInfo?.Source); if (h != null) return h; } catch (Exception) { }
+      return Host(web.Source) ?? "about:blank";
+    }
   }
 
   sealed class Popup : Form {
+    static readonly Dictionary<int, Popup> All = new Dictionary<int, Popup>();
+    static int count;
+    readonly int n = ++count;
     readonly object id;
     readonly IntPtr owner;
     readonly bool secret;
+    readonly Pane over;
+    readonly string from; // the site that opened it
     CoreWebView2Controller ctl;
 
-    public Popup(object id, IntPtr owner, bool secret, CoreWebView2WindowFeatures f) {
-      this.id = id; this.owner = owner; this.secret = secret;
+    public static void Shut(int which) { if (All.TryGetValue(which, out var w)) w.Close(); }
+
+    public Popup(object id, IntPtr owner, Pane over, bool secret, CoreWebView2WindowFeatures f, string from) {
+      this.id = id; this.owner = owner; this.over = over; this.secret = secret; this.from = from;
+      All[n] = this;
+      over.Windows.Add(this);
       Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-      Text = "Solby";
+      Text = Called(null);
       ShowInTaskbar = false;
       BackColor = Color.White;
       AutoScaleMode = AutoScaleMode.None;
       StartPosition = FormStartPosition.Manual;
-      Win.SetWindowLongPtr(Handle, Win.GWLP_HWNDPARENT, owner);
+      Win.SetWindowLongPtr(Handle, Win.GWLP_HWNDPARENT, over.Handle); // above the page that opened it: beside it, one click on the page would bury it
       var scale = Win.GetDpiForWindow(owner) / 96.0;
       var area = Screen.FromHandle(owner).WorkingArea;
       var o = new Win.RECT();
@@ -64,14 +98,17 @@ namespace Solby.Cinema {
       Top = Math.Max(area.Top, Math.Min((o.T + o.B - Height) / 2, area.Bottom - Height));
     }
 
-    public async System.Threading.Tasks.Task<CoreWebView2> Start(CoreWebView2Environment env) {
+    // Never just "Solby": the title says where the person is, and an empty page is written by the one that opened it.
+    string Called(string url) => (Manners.Host(url) ?? "\u2190 " + from) + " \u2014 Solby";
+
+    public async Task<CoreWebView2> Start(CoreWebView2Environment env) {
       var o = env.CreateCoreWebView2ControllerOptions();
       o.IsInPrivateModeEnabled = secret;
       ctl = await env.CreateCoreWebView2ControllerAsync(Handle, o);
+      if (IsDisposed || over.IsDisposed) { ctl.Close(); ctl = null; throw new ObjectDisposedException("page"); } // the tab was closed meanwhile
       var web = ctl.CoreWebView2;
-      Manners.Teach(id, env, web, secret, owner);
-      // The title always says where the person really is.
-      web.SourceChanged += (a, e) => Text = (Uri.TryCreate(web.Source, UriKind.Absolute, out var u) && u.Host != "" ? u.Host + " — " : "") + "Solby";
+      Manners.Teach(id, env, web, secret, owner, over);
+      web.SourceChanged += (a, e) => { Text = Called(web.Source); Pipe.Say("window", id, "n", n, "url", web.Source); };
       web.WindowCloseRequested += (a, e) => Close();
       ctl.Bounds = ClientRectangle;
       Show();
@@ -80,6 +117,11 @@ namespace Solby.Cinema {
     }
 
     protected override void OnResize(EventArgs e) { base.OnResize(e); if (ctl != null && ClientSize.Width > 0) ctl.Bounds = ClientRectangle; }
-    protected override void Dispose(bool all) { if (all && ctl != null) { ctl.Close(); ctl = null; } base.Dispose(all); }
+    protected override void OnMove(EventArgs e) { base.OnMove(e); ctl?.NotifyParentWindowPositionChanged(); }
+    protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); try { ctl?.MoveFocus(CoreWebView2MoveFocusReason.Programmatic); } catch (Exception) { } }
+    protected override void Dispose(bool all) {
+      if (all) { All.Remove(n); over.Windows.Remove(this); if (ctl != null) { ctl.Close(); ctl = null; } }
+      base.Dispose(all);
+    }
   }
 }

@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 namespace Solby.Cinema {
   static class Win {
     public const int GWLP_HWNDPARENT = -8, WS_EX_TOOLWINDOW = 0x80, RGN_DIFF = 4;
-    public const uint EVENT_OBJECT_LOCATIONCHANGE = 0x800B, SWP_NOZORDER = 4, SWP_NOACTIVATE = 0x10, SWP_SHOWWINDOW = 0x40, SWP_HIDEWINDOW = 0x80, WM_CLOSE = 0x10;
+    public const uint EVENT_OBJECT_LOCATIONCHANGE = 0x800B, SWP_NOSIZE = 1, SWP_NOMOVE = 2, SWP_NOZORDER = 4, SWP_NOACTIVATE = 0x10, SWP_SHOWWINDOW = 0x40, SWP_HIDEWINDOW = 0x80, WM_CLOSE = 0x10;
     [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
     [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
     public delegate void WinEventProc(IntPtr hook, uint ev, IntPtr hwnd, int obj, int child, uint thread, uint time);

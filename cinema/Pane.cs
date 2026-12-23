@@ -21,7 +21,11 @@ namespace Solby.Cinema {
     double x, y, w, h, radius; // where the page area is, in Solby's own pixels
     struct Hole { public double X, Y, W, H, R; }
     readonly List<Hole> holes = new List<Hole>(); // Solby's cards lie here: the window lets them show through
-    bool want, full, leaving;
+    readonly Dictionary<string, Dictionary<string, object>> early = new Dictionary<string, Dictionary<string, object>>(); // said before the page was there: the last of each kind counts
+    public readonly List<Form> Windows = new List<Form>(); // sign-in windows of this page: they go with it
+    public bool ByPage { get; private set; } // the page closed itself
+    bool want, full, leaving, bare, low;
+    Point at;
     string shape = "";
 
     public Pane(object id, IntPtr owner, bool secret) {
@@ -33,7 +37,7 @@ namespace Solby.Cinema {
       AutoScaleMode = AutoScaleMode.None;
       Win.SetWindowLongPtr(Handle, Win.GWLP_HWNDPARENT, owner);
       ownerThread = Win.GetWindowThreadProcessId(owner, out ownerPid);
-      follow = (a, b, hwnd, obj, d, e, f) => { if (hwnd == owner && obj == 0) Place(); };
+      follow = (a, b, hwnd, obj, d, e, f) => { if (hwnd == owner && obj == 0) try { Place(); } catch (Exception) { } }; // Windows calls this, so nothing above would catch it; an engine that has just died refuses everything
       hook = Win.SetWinEventHook(Win.EVENT_OBJECT_LOCATIONCHANGE, Win.EVENT_OBJECT_LOCATIONCHANGE, IntPtr.Zero, follow, ownerPid, ownerThread, 0);
     }
 
@@ -47,17 +51,19 @@ namespace Solby.Cinema {
       if (leaving) { ctl.Close(); ctl = null; return; }
       ctl.DefaultBackgroundColor = Color.Black;
       web = ctl.CoreWebView2;
-      Manners.Teach(id, env, web, secret, owner);
+      Manners.Teach(id, env, web, secret, owner, this);
       web.DocumentTitleChanged += (a, e) => Pipe.Say("title", id, "text", web.DocumentTitle);
       web.SourceChanged += (a, e) => Pipe.Say("url", id, "url", web.Source);
       web.HistoryChanged += (a, e) => Pipe.Say("history", id, "back", web.CanGoBack, "forward", web.CanGoForward);
-      web.NavigationStarting += (a, e) => { if (!e.Cancel) Pipe.Say("loading", id, "on", true); };
-      web.DOMContentLoaded += (a, e) => Pipe.Say("loading", id, "on", false, "ok", true);
-      web.NavigationCompleted += (a, e) => Pipe.Say("loading", id, "on", false, "ok", e.IsSuccess, "error", e.IsSuccess ? null : e.WebErrorStatus.ToString());
+      string going = null;
+      web.NavigationStarting += (a, e) => { if (e.Cancel) return; going = e.Uri; Pipe.Say("loading", id, "on", true); };
+      // Dark only until the first page is there: a page without a ground of its own has black letters.
+      web.DOMContentLoaded += (a, e) => { ctl.DefaultBackgroundColor = Color.White; Pipe.Say("loading", id, "on", false, "ok", true); };
+      web.NavigationCompleted += (a, e) => Pipe.Say("loading", id, "on", false, "ok", e.IsSuccess, "error", e.IsSuccess ? null : e.WebErrorStatus.ToString(), "url", going);
       web.FaviconChanged += (a, e) => Pipe.Say("icon", id, "url", web.FaviconUri);
       web.IsDocumentPlayingAudioChanged += (a, e) => Pipe.Say("sound", id, "on", web.IsDocumentPlayingAudio);
       web.ContainsFullScreenElementChanged += (a, e) => { full = web.ContainsFullScreenElement; Place(); Pipe.Say("full", id, "on", full); };
-      web.WindowCloseRequested += (a, e) => Quit();
+      web.WindowCloseRequested += (a, e) => { ByPage = true; Quit(); };
       web.ProcessFailed += (a, e) => { if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited || e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited) Pipe.Say("gone", id, "kind", e.ProcessFailedKind.ToString()); };
       ctl.ZoomFactorChanged += (a, e) => Pipe.Say("zoom", id, "by", ctl.ZoomFactor);
       ctl.GotFocus += (a, e) => Pipe.Say("focus", id, "on", true);
@@ -65,7 +71,9 @@ namespace Solby.Cinema {
       ctl.AcceleratorKeyPressed += Key;
       Place();
       Pipe.Say("opened", id);
-      web.Navigate(url);
+      if (early.TryGetValue("mute", out var q)) web.IsMuted = (bool)q["on"];
+      if (early.TryGetValue("zoom", out q)) Zoom(q);
+      web.Navigate(early.TryGetValue("go", out q) ? (string)q["url"] : url);
     }
 
     // Keys that belong to the browser (a new tab, the address bar) go to Solby; the rest stays with the page.
@@ -73,7 +81,9 @@ namespace Solby.Cinema {
       if (e.KeyEventKind != CoreWebView2KeyEventKind.KeyDown && e.KeyEventKind != CoreWebView2KeyEventKind.SystemKeyDown) return;
       bool Down(int k) => (Win.GetKeyState(k) & 0x8000) != 0;
       var c = Down(0x11); var s = Down(0x10); var a = Down(0x12);
-      if (!Rules.Keys.Contains((c ? "c" : "") + (s ? "s" : "") + (a ? "a" : "") + ":" + e.VirtualKey)) return;
+      var mine = (e.VirtualKey == 0x1B && bare && !full && !c && !s && !a) // Esc ends F11 of Solby
+        || (a && !c && !s && ((e.VirtualKey == 0x25 && !web.CanGoBack) || (e.VirtualKey == 0x27 && !web.CanGoForward))); // before the first page of the film lie Solby's own
+      if (!mine && !Rules.Keys.Contains((c ? "c" : "") + (s ? "s" : "") + (a ? "a" : "") + ":" + e.VirtualKey)) return;
       e.Handled = true;
       Win.AllowSetForegroundWindow(ownerPid); // Solby may take the keyboard for its address bar
       Pipe.Say("key", id, "vk", e.VirtualKey, "c", c, "s", s, "a", a);
@@ -82,7 +92,7 @@ namespace Solby.Cinema {
     public async Task Obey(string c, Dictionary<string, object> m) {
       if (c == "rect") { Rect(m); return; }
       if (c == "close") { Quit(); return; }
-      if (web == null) return;
+      if (web == null) { if (c == "go" || c == "mute" || c == "zoom") early[c] = m; return; }
       switch (c) {
         case "go": web.Navigate((string)m["url"]); break;
         case "back": web.GoBack(); break;
@@ -90,14 +100,17 @@ namespace Solby.Cinema {
         case "reload": web.Reload(); break;
         case "stop": web.Stop(); break;
         case "mute": web.IsMuted = (bool)m["on"]; break;
-        case "zoom": ctl.ZoomFactor = Math.Max(0.25, Math.Min(5, Num(m, "by"))); break;
+        case "zoom": Zoom(m); break;
         case "unfull": await web.ExecuteScriptAsync("document.fullscreenElement&&document.exitFullscreen()"); break;
         case "focus": Focus1(); break;
+        case "shut": Popup.Shut(Convert.ToInt32(m["n"])); break;
         case "forget": await Forget((string)m["origin"]); break;
         case "eval": if (Rules.Debug) Pipe.Say("value", id, "n", m["n"], "json", await web.ExecuteScriptAsync((string)m["js"])); break;
         case "call": if (Rules.Debug) Pipe.Say("value", id, "n", m["n"], "json", await web.CallDevToolsProtocolMethodAsync((string)m["method"], (string)m["json"])); break;
       }
     }
+
+    void Zoom(Dictionary<string, object> m) { ctl.ZoomFactor = Math.Max(0.25, Math.Min(5, Num(m, "by"))); }
 
     // Windows lets only the program in front hand over the keyboard: for a moment the two share their input.
     void Focus1() {
@@ -107,6 +120,9 @@ namespace Solby.Cinema {
       Win.AttachThreadInput(me, ownerThread, false);
       ctl.MoveFocus(CoreWebView2MoveFocusReason.Programmatic);
     }
+
+    // Windows gave the keyboard to the window itself (Alt+Tab back, another window closed): the page has to get it.
+    protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); if (ctl != null && want && !leaving) try { ctl.MoveFocus(CoreWebView2MoveFocusReason.Programmatic); } catch (Exception) { } }
 
     async Task Forget(string origin) {
       await web.CallDevToolsProtocolMethodAsync("Storage.clearDataForOrigin", "{\"origin\":\"" + new Uri(origin).GetLeftPart(UriPartial.Authority) + "\",\"storageTypes\":\"all\"}");
@@ -123,6 +139,7 @@ namespace Solby.Cinema {
         foreach (var r in list.OfType<Dictionary<string, object>>()) holes.Add(new Hole { X = Num(r, "x"), Y = Num(r, "y"), W = Num(r, "w"), H = Num(r, "h"), R = Num(r, "r") });
       }
       if (m.TryGetValue("show", out var on)) want = (bool)on;
+      if (m.TryGetValue("esc", out var x1)) bare = (bool)x1;
       Place();
     }
 
@@ -137,27 +154,36 @@ namespace Solby.Cinema {
         r = new Rectangle(o.X + (int)Math.Round(x * scale), o.Y + (int)Math.Round(y * scale), Math.Max(1, (int)Math.Round(w * scale)), Math.Max(1, (int)Math.Round(h * scale)));
       }
       var shown = want && ctl != null && !Win.IsIconic(owner);
-      if (!shown && !Win.IsIconic(owner)) GiveBack();
-      Shape(r, scale);
+      if (low != Win.IsIconic(owner)) { // Solby went down or came back: its sign-in windows too
+        low = !low;
+        foreach (var f in Windows) if (f.Visible) Win.SetWindowPos(f.Handle, IntPtr.Zero, 0, 0, 0, 0, Win.SWP_NOSIZE | Win.SWP_NOMOVE | Win.SWP_NOZORDER | Win.SWP_NOACTIVATE | (low ? Win.SWP_HIDEWINDOW : Win.SWP_SHOWWINDOW));
+      }
+      if (!shown && !low) GiveBack();
+      // Where this window begins, in Solby's own pixels: in full screen it is the corner of the screen, not of the page area.
+      var c0 = new Win.POINT();
+      Win.ClientToScreen(owner, ref c0);
+      Shape(r, scale, full ? (r.X - c0.X) / scale : x, full ? (r.Y - c0.Y) / scale : y);
       Win.SetWindowPos(Handle, IntPtr.Zero, r.X, r.Y, r.Width, r.Height, Win.SWP_NOZORDER | Win.SWP_NOACTIVATE | (shown ? Win.SWP_SHOWWINDOW : Win.SWP_HIDEWINDOW));
       if (ctl == null) return;
       var b = new Rectangle(0, 0, r.Width, r.Height);
       if (ctl.Bounds != b) ctl.Bounds = b;
       if (ctl.IsVisible != shown) ctl.IsVisible = shown;
+      if (shown && r.Location != at) { at = r.Location; ctl.NotifyParentWindowPositionChanged(); } // lists and tooltips open where the page is now
     }
 
-    void Shape(Rectangle r, double k) {
-      var now = full ? "full" : string.Join("|", new[] { r.Width, r.Height, k, radius, x, y }.Concat(holes.SelectMany(q => new[] { q.X, q.Y, q.W, q.H, q.R })));
+    void Shape(Rectangle r, double k, double px, double py) {
+      var corner = full ? 0 : radius;
+      var now = string.Join("|", new[] { r.Width, r.Height, k, corner, px, py }.Concat(holes.SelectMany(q => new[] { q.X, q.Y, q.W, q.H, q.R })));
       if (now == shape) return; // the window only moved
       shape = now;
-      if (full || (holes.Count == 0 && radius <= 0)) { Win.SetWindowRgn(Handle, IntPtr.Zero, true); return; }
+      if (holes.Count == 0 && corner <= 0) { Win.SetWindowRgn(Handle, IntPtr.Zero, true); return; }
       IntPtr Round(double l, double t, double w1, double h1, double rad) {
         int L = (int)Math.Round(l * k), T = (int)Math.Round(t * k), R = (int)Math.Round((l + w1) * k), B = (int)Math.Round((t + h1) * k), d = (int)Math.Round(rad * 2 * k);
         return d > 0 ? Win.CreateRoundRectRgn(L, T, R + 1, B + 1, d, d) : Win.CreateRectRgn(L, T, R, B);
       }
-      var all = Round(0, 0, r.Width / k, r.Height / k, radius);
+      var all = Round(0, 0, r.Width / k, r.Height / k, corner);
       foreach (var q in holes) {
-        var cut = Round(q.X - x, q.Y - y, q.W, q.H, q.R);
+        var cut = Round(q.X - px, q.Y - py, q.W, q.H, q.R);
         Win.CombineRgn(all, all, cut, Win.RGN_DIFF);
         Win.DeleteObject(cut);
       }
@@ -165,9 +191,9 @@ namespace Solby.Cinema {
     }
 
     // The window with the keyboard is going away: Solby gets it, not whatever program happens to be next.
-    void GiveBack() { if (Win.GetForegroundWindow() == Handle) Win.SetForegroundWindow(owner); }
+    void GiveBack() { var h = Win.GetForegroundWindow(); if (h == Handle || leaving && Windows.Any(f => f.IsHandleCreated && f.Handle == h)) Win.SetForegroundWindow(owner); }
 
-    public void Quit() { if (leaving) return; GiveBack(); leaving = true; Close(); }
+    public void Quit() { if (leaving) return; leaving = true; GiveBack(); Close(); }
 
     // Alt+F4 over the film means Solby, not this window.
     protected override void OnFormClosing(FormClosingEventArgs e) {
@@ -177,6 +203,7 @@ namespace Solby.Cinema {
 
     protected override void Dispose(bool all) {
       if (hook != IntPtr.Zero) { Win.UnhookWinEvent(hook); hook = IntPtr.Zero; }
+      if (all) foreach (var f in Windows.ToArray()) f.Dispose();
       if (all && ctl != null) { ctl.Close(); ctl = null; web = null; }
       base.Dispose(all);
     }

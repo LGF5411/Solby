@@ -167,6 +167,8 @@ C.zoom = (step) => {
     const by = step === 0 ? 1 : Math.max(0.25, Math.min(5, (t.zoom || 100) / 100 * Math.pow(1.2, step)));
     t.zoom = Math.round(by * 100);
     C.film.tell(t, 'zoom', { by });
+    const h = C.hostOf(t.url);
+    if (h && !t.private) { if (t.zoom !== 100) C.settings.data.zooms[h] = Math.log(by) / Math.log(1.2); else delete C.settings.data.zooms[h]; C.settings.save(); }
     C.broadcast();
     return;
   }
@@ -183,12 +185,15 @@ function navAct(a) {
   const t = C.activeTab();
   const wc = C.wcOf(t);
   if (!wc) return;
+  const H = wc.navigationHistory;
+  // Before the first page of a film and after its last one lie the ordinary pages of this tab.
+  if (t.film && ((a === 'back' && !t.film.back && H.canGoBack()) || (a === 'fwd' && !t.film.fwd && H.canGoForward()))) C.film.leave(t);
   if (t.film) {
     if (a === 'back' && !t.film.back && t.back && C.tabById(t.back)) C.closeTab(t.id);
+    else if (C.film.info(t).state) C.film.act(t, 'again');
     else C.film.tell(t, { back: 'back', fwd: 'forward', stop: 'stop' }[a] || 'reload');
     return;
   }
-  const H = wc.navigationHistory;
   const step = (d) => { const e = H.getEntryAtIndex(H.getActiveIndex() + d); if (e) C.applySignin(wc, e.url); };
   if (a === 'back' && H.canGoBack()) { step(-1); H.goBack(); }
   else if (a === 'back' && !H.canGoBack() && t.back && C.tabById(t.back)) C.closeTab(t.id); // a page opened from another tab: Back returns there

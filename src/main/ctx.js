@@ -25,7 +25,7 @@ const C = {
     match: { on: false }, fullscreen: false, f11: false,
     layerKey: '', overlayOn: false, overlayReady: false,
     account: null, update: { phase: 'idle', version: '' }, httpOk: new Set(), certOk: new Map(), notes: {}, nice: new Map(), fromSpace: '',
-    priv: { allow: [], pops: [], support: [], perms: {}, cards: {} } // what private tabs decided; never written down
+    priv: { allow: [], pops: [], support: [], perms: {}, cards: {}, filmOn: [], filmOff: [] } // what private tabs decided; never written down
   },
   byWc: new Map(), // webContents id → tab
   popups: new Map(), // webContents id of a pop-up window → { tab it came from, touch() }

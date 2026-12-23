@@ -89,7 +89,7 @@ function addTab(o, opt = {}) {
 }
 
 // Before a page paints: its own colour for Solby's pages, white for sites (a page without a background expects white).
-const paper = (t) => (C.isInternal(t.url) && C.sky(C.now()).phase === 'night' ? '#18142E' : '#FFFFFF');
+const paper = (t) => (C.film.wants(t.url, t) ? '#0B0A12' : C.isInternal(t.url) && C.sky(C.now()).phase === 'night' ? '#18142E' : '#FFFFFF');
 
 // given: a page that another page opened (window.open, target=_blank); it keeps its opener and its posted form.
 function newView(t, given) {
@@ -107,13 +107,17 @@ function newView(t, given) {
 function ensure(t) {
   if (C.wcOf(t)) return t.view;
   if (t.view) destroyView(t);
-  const nav = C.film.wants(t.url) ? null : t.nav;
+  const nav = t.nav;
   t.nav = null;
   t.parked = false;
   newView(t);
-  if (nav && nav.entries && nav.entries.length && !t.blocked && !t.error && !C.verdict(t.url, t)) {
+  const film = C.film.wants(t.url, t);
+  const last = nav && nav.entries && nav.entries[nav.index];
+  if (last && !!C.film.behind(last.url) === film && !t.blocked && !t.error && !C.verdict(t.url, t)) {
     C.applySignin(t.view.webContents, t.url);
-    t.view.webContents.navigationHistory.restore({ entries: nav.entries, index: nav.index }).catch(() => {});
+    // A film wakes up where it was, not at its first address.
+    const entries = film ? nav.entries.map((x) => (x === last ? { url: C.film.sheetOf(t.url), title: '' } : x)) : nav.entries;
+    t.view.webContents.navigationHistory.restore({ entries, index: nav.index }).catch(() => {});
   } else { const first = t.typedFirst; t.typedFirst = false; go(t, t.url, first); }
   return t.view;
 }
@@ -125,7 +129,8 @@ function go(t, url, typed) {
   if (!C.wcOf(t)) { t.url = url; t.nav = null; t.typedFirst = !!typed; ensure(t); return; }
   const v = C.verdict(url, t);
   if (v) { block(t, url, v); return; }
-  if (C.film.wants(url)) { C.film.open(t, url); return; }
+  if (C.film.wants(url, t)) { C.film.open(t, url); return; }
+  if (t.film && !C.film.wants(t.url, t)) t.failedHttps = t.view.webContents.getURL(); // no film any more: nothing to come back to
   C.film.leave(t);
   t.blocked = null;
   t.error = null;
@@ -196,7 +201,7 @@ function wire(t, wc) {
     if (!free) t.touch = 0; // one click, one window
     if (d.disposition === 'new-window') return { action: 'allow', outlivesOpener: true, overrideBrowserWindowOptions: popupOptions() };
     const opt = { activate: d.disposition !== 'background-tab', after: t };
-    if (C.film.wants(d.url)) { addTab({ url: d.url }, opt); return { action: 'deny' }; }
+    if (C.film.wants(d.url, t)) { addTab({ url: d.url }, opt); return { action: 'deny' }; }
     // The new page belongs to its opener until something really loads, so the tab starts as an empty one.
     return { action: 'allow', outlivesOpener: true, createWindow: (o) => { C.applySignin(o.webContents, d.url); return addTab({ url: 'about:blank' }, Object.assign(opt, { given: o, want: d.url })).view.webContents; } };
   });
@@ -216,6 +221,7 @@ function wire(t, wc) {
     if (askLeave(wc)) { e.preventDefault(); return; }
     t.want = null;
     t.closing = false;
+    t.failedHttps = '';
     if (t.left) t.left(false);
     C.broadcast();
   });
@@ -223,12 +229,18 @@ function wire(t, wc) {
   // A web page may not walk into Solby's own pages or into files on this computer.
   const fence = (e, url) => { if (/^(solby|file):/i.test(url) && !/^(solby|file):/i.test(wc.getURL())) e.preventDefault(); };
   // A link to Netflix and the like: the same tab, another engine (film.js).
-  const film = (e) => { if (e.isMainFrame !== false && !e.defaultPrevented && C.film.wants(e.url)) { e.preventDefault(); setImmediate(() => { if (C.wcOf(t) === wc) go(t, e.url); }); } };
-  wc.on('will-navigate', (e) => { fence(e, e.url); film(e); });
+  // hop: a page that led on by itself, without a click (short links do), is not a place to come back to.
+  const film = (e, hop) => { if (e.isMainFrame !== false && !e.defaultPrevented && C.film.wants(e.url, t)) { e.preventDefault(); setImmediate(() => { if (C.wcOf(t) !== wc) return; if (hop) t.failedHttps = wc.getURL(); go(t, e.url); }); } };
+  wc.on('will-navigate', (e) => { fence(e, e.url); film(e, !(t.touch >= t.cameAt)); });
   wc.on('will-redirect', (e) => { if (e.isMainFrame && /^(solby|file):/i.test(e.url)) e.preventDefault(); else film(e); }); // only sites redirect, whatever is on the screen now
   wc.on('focus', () => { if (C.alive(C.win)) C.win.webContents.send('page-focus'); if (S.split && t.id !== S.active && C.splitPair() && C.splitPair().includes(t)) activate(t); });
   wc.on('did-start-loading', () => { if (t.film) return; t.loading = true; C.broadcast(); });
-  wc.on('did-stop-loading', () => { if (t.film) return; t.loading = false; t.want = null; nav(t); C.broadcast(); });
+  wc.on('did-stop-loading', () => {
+    if (t.film) return;
+    // The new address was a file or opened another program: the page under the film is still here, so the film comes back.
+    const at = !t.blocked && !t.error && !wc.isLoadingMainFrame() && C.film.behind(wc.getURL());
+    if (at && C.film.wants(at, t)) { go(t, at); return; }
+    t.loading = false; t.want = null; nav(t); C.broadcast(); });
   C.watchSignin(wc);
   wc.on('did-navigate', (_e, url) => {
     // Only now is the old page gone. (A link that turns into a download or opens an app changes nothing.)
@@ -283,7 +295,7 @@ function cleanPast(t, url) {
   const h = wc && wc.navigationHistory;
   if (!h) return;
   try {
-    const warn = /^solby:\/\/(blocked|error|film)/;
+    const warn = /^solby:\/\/(blocked|error)/;
     for (let i = h.getActiveIndex(); i > 0; i--) {
       const prev = h.getEntryAtIndex(i - 1).url;
       const failed = prev === t.failedHttps || (warn.test(url) && t.error && prev === t.error.url); // https didn't answer and http did: one page, one entry
@@ -297,7 +309,19 @@ function cleanPast(t, url) {
 function arrived(t, url, inPage) {
   if (!inPage) cleanPast(t, url);
   if (t.upgrade) t.upgrade.open = false;
-  if (/^solby:\/\/(blocked|error|film)/.test(url)) { t.want = null; nav(t); C.broadcast(); return; }
+  if (/^solby:\/\/(blocked|error)/.test(url)) { t.want = null; nav(t); C.broadcast(); return; }
+  const at = C.film.behind(url);
+  if (at) { // the page under a film: whoever led here, a link, Back or waking up, the film starts now
+    t.want = null;
+    t.error = null;
+    t.blocked = null;
+    if (!t.film) go(t, at);
+    if (!t.film) t.failedHttps = url; // no film any more: an ordinary page takes its place
+    nav(t);
+    C.broadcast();
+    return;
+  }
+  if (!inPage) C.film.leave(t); // two addresses at once: the last one wins
   const changedSite = C.hostOf(url) !== C.hostOf(t.url);
   const moved = t.url !== url;
   t.url = url;
@@ -336,11 +360,11 @@ function applyZoom(t) {
 }
 
 function nav(t) {
-  if (t.film) { t.canBack = t.film.back; t.canFwd = t.film.fwd; return; }
   const wc = C.wcOf(t);
   const h = wc && wc.navigationHistory;
-  t.canBack = !!(h && h.canGoBack());
-  t.canFwd = !!(h && h.canGoForward());
+  const f = t.film || {};
+  t.canBack = !!(f.back || (h && h.canGoBack()));
+  t.canFwd = !!(f.fwd || (h && h.canGoForward()));
 }
 
 function dropPerms(id) {
@@ -408,7 +432,7 @@ function setSpace(id) {
 // Where the tab has been, to bring it back later. A page that was written by another page can't be fetched again.
 function pastOf(t) {
   const wc = C.wcOf(t);
-  if (!wc || t.film || t.blocked || t.error || !/^(https?|file|solby):/i.test(t.url)) return null;
+  if (!wc || t.blocked || t.error || !/^(https?|file|solby):/i.test(t.url)) return null;
   try { return { entries: wc.navigationHistory.getAllEntries(), index: wc.navigationHistory.getActiveIndex() }; } catch (e) { return null; }
 }
 

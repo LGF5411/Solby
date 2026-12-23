@@ -248,4 +248,4 @@ function markOfTheWeb(file, url, referrer) {
   }
 }
 
-module.exports = { check, checkHost, official, shared, known, skeleton, distance, typo, marks, risky, markOfTheWeb, BRANDS };
+module.exports = { check, checkHost, official, shared, known, skeleton, distance, typo, marks, risky, markOfTheWeb, BRANDS, RISKY: [...RISKY] };
