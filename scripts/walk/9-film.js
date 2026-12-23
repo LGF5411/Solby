@@ -101,7 +101,7 @@ module.exports = async ({ C, S, base, step, ok, until, shell, over, page, wait }
     t.error = null;
     ok(!t.film, 'an unknown site is an ordinary page');
     C.film.choose(t, true);
-    ok(await until(() => t.film) && C.settings.data.filmOn.includes('solby-test.com') && said().some((m) => m.c === 'stay' && m.stay.includes('solby-test.com')), 'until the person says otherwise', C.settings.data.filmOn);
+    ok(await until(() => t.film) && C.settings.data.filmOn.includes('solby-test.com') && await until(() => said().some((m) => m.c === 'stay' && m.stay.includes('solby-test.com'))), 'until the person says otherwise', C.settings.data.filmOn);
     C.openPop('site', S.anchors.site);
     ok(await until(() => over('document.getElementById("box").textContent').then((x) => /Edge/.test(x))), 'the card behind the lock says who shows the page');
     await press('[data-a=film]');
