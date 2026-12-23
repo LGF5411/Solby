@@ -205,7 +205,7 @@ function wire(t, wc) {
     if (S.tabs.includes(t)) closeTab(t.id, true);
     C.pwInherit(t);
   });
-  wc.on('before-mouse-event', (_e, m) => { if (m.type === 'mouseDown') t.touch = C.now(); });
+  wc.on('before-mouse-event', (_e, m) => { if (m.type === 'mouseDown') { t.touch = C.now(); if (S.pop && S.pop.kind === 'find') S.pop.seen = true; } });
   // The page asks to stay ("unsaved changes"): the person decides.
   wc.on('will-prevent-unload', (e) => {
     if (askLeave(wc)) { e.preventDefault(); return; }

@@ -201,8 +201,10 @@ function sent(w, m) {
   const own = all.filter((x) => x.exact && !(made && x.id === made.id));
   const named = own.filter((x) => x.user);
   // The account whose password this is: for certain by the old password or the name, or as a guess when there is only one.
-  const sure = made && (own.find((x) => old && V.secret(x.id) === old) || (user && own.find((x) => V.twin(w.origin, user, made.id) === x.id)));
-  const prev = sure || (made && !user && named.length === 1 && named[0]);
+  // The name goes first: two accounts can share the old password, and then without a name nobody knows whose it is.
+  const twin = made && user ? V.twin(w.origin, user, made.id) : null, held = old ? own.filter((x) => V.secret(x.id) === old) : [];
+  const sure = made && (own.find((x) => x.id === twin) || (held.length === 1 && held[0]));
+  const prev = sure || (made && !user && (held[0] || (named.length === 1 && named[0])));
   if (made) {
     try {
       if (made.pass !== pass) { V.edit(made.id, { pass }); made.pass = pass; }
@@ -211,15 +213,14 @@ function sent(w, m) {
       if (!prev) { if (user) V.edit(made.id, { user }); b.left = null; C.refreshPages(); C.broadcast(); return; }
     } catch (e) { failed(); return; }
   }
-  const is = V.look({ origin: w.origin, user: user || (prev ? prev.user : ''), pass, old });
+  const is = V.look({ origin: w.origin, user: user || (prev && (sure || held.length < 2) ? prev.user : ''), pass, old });
   if (!is) return;
   if (is.kind === 'same' && !prev) { try { V.put({ origin: w.origin, user, pass }); } catch (e) { /* only the date of use, or a name that was missing */ } b.left = null; C.broadcast(); return; }
   if (!sure && (!on('savePass') || V.never(w.origin))) return;
   const names = own.map((x) => x.user);
   b.left = {
     id: ++seq, origin: w.origin, pass, old, at: C.now(), state: 'wait', wc: w.wc, fresh: !!m.fresh, change: !!m.fresh && (!!old || !typed), made: made ? made.id : 0,
-    prev: sure && old && V.secret(sure.id) === old ? sure.id : 0, // only a change: a second sign-up with a known name was refused, most likely
-    user: user || (prev ? prev.user : is.id ? V.get(is.id).user : '') || (names.length === 1 ? names[0] : '')
+    user: user || (prev ? (sure || held.length < 2 ? prev.user : '') : is.id ? V.get(is.id).user : '') || (names.length === 1 ? names[0] : '')
   };
   later(w.t);
 }
@@ -238,16 +239,8 @@ const again = (b, x) => !!x && [...b.forms.values()].some((f) => f.pass && !f.se
 // The form was still there after the answer, and the person has just gone on by hand ("Forgot the password?"): it was refused.
 function wentOn(t) { const l = t.pw && t.pw.left; if (l && l.state === 'wait' && !l.change && (t.touch || 0) > l.at + 400 && C.now() - t.touch < 1200) l.state = 'no'; }
 
-// The person chose Solby's strong password for an account they have, and the site took it: no more questions.
-function accepted(t, x) {
-  const was = V.secret(x.prev), note = (V.get(x.prev) || {}).note, line = C.t('Previous password') + ': ';
-  // "Too long, go back" on a page without a form looks like success, so the old one stays in the note.
-  if (was === null || !tried(() => V.edit(x.prev, { pass: x.pass, note: [line + was, ...note.split('\n').filter((s) => s && !s.startsWith(line))].join('\n') }))) return false;
-  tried(() => V.remove(x.made));
-  t.pw.left = null;
-  C.toast(C.t('Password updated'), 'i-key', { label: C.t('Undo'), run: () => tried(() => V.edit(x.prev, { pass: was, note })) });
-  return true;
-}
+// The one before may be the only one that works, even after "Update": it stays in the note, and so do those before it.
+const kept = (was, note) => C.t('Previous password') + ': ' + was + (note ? '\n' + note : '');
 
 // state: wait → ask (the card) → folded (only the key in the address bar); no: refused, most likely.
 function judge(t) {
@@ -260,7 +253,8 @@ function judge(t) {
     if (t.loading && age < 20000) { later(t); return; }
     for (const [k, x] of b.forms) if (gone(x.f)) b.forms.delete(k);
     // A form for changing the password often stays, with "Saved" over it: then the question comes when the person leaves.
-    if (again(b, left)) { if (left.moved && !left.change) left.state = 'no'; } else if (left.prev && left.moved && accepted(t, left)) return; else { left.state = 'ask'; left.shown = 0; }
+    // Nothing on the page proves that the site took it ("Too long, go back" looks the same), so the one that works is never replaced without a question.
+    if (again(b, left)) { if (left.moved && !left.change) left.state = 'no'; } else { left.state = 'ask'; left.shown = 0; }
   }
   // The clock runs only while the card can be seen.
   if (left.state === 'ask' && !left.shown) { if (t.id === S.active) left.shown = C.now(); } else if (left.state === 'ask' && C.now() - left.shown > FOLD && !C.overlay.webContents.isFocused()) left.state = 'folded';
@@ -276,7 +270,7 @@ function saveCard(t) {
   if (!x) return null;
   // known: names whose password this one would replace.
   const is = V.look({ origin: x.origin, user: x.user, pass: x.pass, old: x.old });
-  const known = V.find(x.origin + '/').filter((y) => (y.exact && y.id !== x.made) || (is && is.id === y.id));
+  const known = V.find(x.origin + '/').filter((y) => y.id !== x.made && (y.exact || (is && is.id === y.id)));
   return { id: x.id, host: C.hostOf(x.origin), user: x.user, known: known.map((y) => y.user), open: /^http:/.test(x.origin) };
 }
 
@@ -284,15 +278,17 @@ function decide(d) {
   const t = C.activeTab();
   const x = t && t.pw && t.pw.left;
   if (!x || x.id !== d.id) return;
+  C.focusPage(); // out of the card first: a message does not cover a card that is being written in, and this one may be about a failure
   if (d.act === 'save') {
     const user = str(d.user, 400).trim();
     try {
       const what = { origin: x.origin, user, pass: x.pass, old: x.old };
-      const is = V.look(what), was = is.kind === 'changed' ? V.secret(is.id) : '';
+      const is = V.look(what), was = is.kind === 'changed' ? V.secret(is.id) : '', note = was ? V.get(is.id).note : '';
+      if (was) what.note = kept(was, note); // "Update" pressed after a refusal, or over a code, must not cost the one that works
       const r = V.put(what);
-      if (x.made && r.id !== x.made) V.remove(x.made); // only once the password is safe under its name
+      const spare = x.made && r.id !== x.made ? V.remove(x.made) : null; // only once the password is safe under its name
       face(t, x.origin);
-      if (was) C.toast(C.t('Password updated'), 'i-key', { label: C.t('Undo'), run: () => tried(() => V.edit(r.id, { pass: was })) });
+      if (was) C.toast(C.t('Password updated'), 'i-key', { label: C.t('Undo'), run: () => tried(() => { V.edit(r.id, { pass: was, note }); if (spare) V.restore(spare); }) });
       else C.toast(C.t('Password saved'), 'i-key', { label: C.t('Show all'), run: () => C.openPage('passwords') });
     } catch (e) { failed(); return; }
   } else if (d.act === 'never') {
@@ -300,7 +296,6 @@ function decide(d) {
     C.toast(C.t('Solby will not ask about passwords on {host}', { host: C.hostOf(x.origin) }), 'i-key', { label: C.t('Undo'), run: () => tried(() => V.neverRemove(x.origin)) });
   }
   t.pw.left = null;
-  C.focusPage();
   C.refreshPages();
   C.broadcast();
 }

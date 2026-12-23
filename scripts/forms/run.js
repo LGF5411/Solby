@@ -434,6 +434,14 @@ const CASES = {
   codes: quiet('codes', [['#boxes input', '1'], ['#otp', '123456'], ['#sms', '123456'], ['#lone', '482913'], ['#six', '482913']]),
   // The password of some portals is called a code, and it is the only secret beside the name.
   'access code': plain('access-code'),
+  'code beside an e-mail': async (L, ok) => {
+    await L.open('code-mail.html', { quiet: true });
+    for (const x of ['#c', '#d', '#e']) { await L.write(x, '482913'); await wait(100); }
+    await L.click('#go');
+    await wait(400);
+    ok(!L.all('pw:submit').length && !L.all('pw:focus').some((m) => m.kind !== 'user'), 'a code from a message is no password, whatever stands beside it', L.heard.map((m) => [m.name, m.data]));
+  },
+  'field named parentNode': plain('parent-node'),
   'password and code in one form': async (L, ok) => {
     await L.open('code-beside.html');
     await L.write('#u', WHO); await L.write('#p', PASS); await L.write('#c', '482913');

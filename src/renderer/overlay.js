@@ -18,6 +18,7 @@
   let t = L.t;
   let ST = null;
   let shownSig = '', shownKey = '', sentRect = '', volTimer = null;
+  let draft = { id: 0, user: '' }; // the name being corrected in the "Save?" card: it outlives whatever covers or redraws the card
 
   const ago = (ms) => { const x = Date.now() - ms; return x < 60000 ? t('just now') : x < 3600000 ? t('{n} min ago', { n: Math.floor(x / 60000) }) : x < 172800000 ? t('{n} h ago', { n: Math.floor(x / 3600000) }) : t('{n} days ago', { n: Math.floor(x / 86400000) }); };
   const dec = (x, d) => x.toLocaleString(ST.lang, { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -371,11 +372,11 @@
         w: 404, anchor: ST.anchors.key || ST.anchors.site, label: t('Save the password?'), role: 'dialog', sig: 's' + d.id,
         mount(box) {
           words(box);
-          $('pwuser').addEventListener('input', () => words(box));
+          $('pwuser').addEventListener('input', () => { draft = { id: d.id, user: $('pwuser').value }; words(box); });
           box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.id === 'pwuser') { e.preventDefault(); act('pw', 'save'); } });
         },
         html: '<div class="pad">' + head(icon('i-key', 17), ' ', d.host) +
-          '<label class="fld">' + esc(t('User name')) + '<input class="txt" id="pwuser" autocomplete="off" spellcheck="false" value="' + esc(d.user) + '" placeholder="' + esc(t('Name or e-mail')) + '"></label>' +
+          '<label class="fld">' + esc(t('User name')) + '<input class="txt" id="pwuser" autocomplete="off" spellcheck="false" value="' + esc(draft.id === d.id ? draft.user : d.user) + '" placeholder="' + esc(t('Name or e-mail')) + '"></label>' +
           '<div class="fld">' + esc(t('Password')) + '<div class="txt pwline"><span class="secret grow cut" id="pwpass">••••••••••</span><button class="hov ib sm" data-a="pw" data-v="peek" title="' + esc(t('Show the password')) + '" aria-label="' + esc(t('Show the password')) + '">' + icon('i-eye', 16) + '</button></div></div>' +
           (d.open ? note('i-lock-open', t('Not encrypted. Others in this network can read the password.'), 'warn') : '') +
           '<div class="acts">' + btn('pw', 'save', t('Save'), 'pbtn') + btn('pw', 'later', t('Not now')) + btn('pw', 'never', t('Never here'), 'hov qbtn bare') + '</div></div>'
@@ -534,6 +535,8 @@
       const same = shownKey === ST.layerKey; // the same card changed: no entrance again, the focus and the scroll stay
       const old = same && $('box');
       const keep = old && old.contains(document.activeElement) && document.activeElement.dataset ? { a: document.activeElement.dataset.a, v: String(document.activeElement.dataset.v || '').replace(/:(true|false)$/, ':') } : null;
+      const el = document.activeElement; // the window changed its size in the middle of a word
+      const line = old && !modal && old.contains(el) && el.matches('#pwuser, .findbox input') ? { v: el.value, a: el.selectionStart, b: el.selectionEnd } : null;
       const scroll = old ? old.querySelector('.scroll').scrollTop : 0;
       shownSig = sig;
       shownKey = ST.layerKey;
@@ -552,6 +555,7 @@
       if (spec.role !== 'listbox') fitIn(box, p, spec, modal);
       if (scroll) box.querySelector('.scroll').scrollTop = scroll;
       if (spec.mount) spec.mount(box);
+      if (line) { const i = box.querySelector('#pwuser, .findbox input'); i.value = line.v; i.focus({ preventScroll: true }); i.setSelectionRange(line.a, line.b); }
       if (spec.update) spec.update(box);
       // The card takes focus (Tab walks into it), so no ring flashes on the first button after a mouse click.
       if (modal) {

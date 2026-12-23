@@ -1,0 +1,7 @@
+<!doctype html><meta charset="utf-8"><title>Code to your mail</title>
+<!-- The step after the password: whose account it is stands above, and the code from a message is dotted. -->
+<style>body{font:16px sans-serif;margin:40px}label{display:block;margin:12px 0}input{padding:6px}</style>
+<form action="/done"><label>E-mail <input name="email" type="email" value="anna@example.com" readonly></label><label>Code <input id="c" name="code" type="password"></label><button id="go">Continue</button></form>
+<form action="/done"><label>E-mail <input name="email" type="email" value="anna@example.com" disabled></label><label>Code <input id="d" name="code" type="password" maxlength="6"></label><button>Continue</button></form>
+<form action="/done"><label>Code <input id="e" name="code" type="password" maxlength="6"></label><button>Continue</button></form>
+<footer><input name="email" type="email" placeholder="News by e-mail"></footer>

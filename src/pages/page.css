@@ -214,3 +214,5 @@ form .why{margin-left:calc(var(--col) + 14px)}h3 .why,.fact .when{font-size:13px
 .addr{display:flex;align-items:center;gap:4px}.addr code{font:14px 'Cascadia Mono',Consolas,'DejaVu Sans Mono',monospace;user-select:all;overflow-wrap:anywhere}
 /* A laptop of 1366x768: the whole list of pages fits without a scrollbar. */
 @media (max-height:660px){.side{padding-top:16px;padding-bottom:10px}.side h1{margin-bottom:10px}.side a{min-height:33px}.side .gap{height:8px}}
+/* A narrow window: names of accounts matter more than the address beside them. */
+@media (max-width:900px){.acc,.deep{--col:min(150px,17vw)}}

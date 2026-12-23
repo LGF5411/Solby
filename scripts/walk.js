@@ -52,7 +52,9 @@ module.exports = ({ C, app }) => {
     '/pop-login': login('Pop login').replace('action="/in"', 'action="/in-close"'),
     '/change': '<title>Change</title><form method="post" action="/in"><input type="password" id="o" autocomplete="current-password"><input name="pass" type="password" id="p" autocomplete="new-password"><input type="password" id="p2" autocomplete="new-password"><button id="go">Change</button></form>',
     '/iconed': login('Iconed').replace('</title>', '</title><link rel="icon" href="/icon.svg">'),
-    // Refusals that do not bring the same form back.
+    // Refusals: the same form again, or something else.
+    '/change-again': '<title>Change it</title><form method="post" action="/again"><input type="password" id="o" autocomplete="current-password"><input name="pass" type="password" id="p" autocomplete="new-password"><input type="password" id="p2" autocomplete="new-password"><button id="go">Change</button></form><a id="home" href="/window">My account</a>',
+    '/change-named': '<title>Change named</title><form method="post" action="/in"><input name="email" type="email" id="u" autocomplete="username" value="boris@x.ee"><input type="password" id="o" autocomplete="current-password"><input name="pass" type="password" id="p" autocomplete="new-password"><input type="password" id="p2" autocomplete="new-password"><button id="go">Change</button></form>',
     '/change-err': '<title>Change err</title><form method="post" action="/err"><input type="password" id="o" autocomplete="current-password"><input name="pass" type="password" id="p" autocomplete="new-password"><input type="password" id="p2" autocomplete="new-password"><button id="go">Change</button></form>',
     '/join-known': '<title>Join known</title><form method="post" action="/known"><input name="email" type="email" id="u" autocomplete="username"><input name="pass" type="password" id="p" autocomplete="new-password"><button id="go">Join</button></form>',
     '/join-err': '<title>Join err</title><form method="post" action="/err"><input name="email" type="email" id="u" autocomplete="username"><input name="pass" type="password" id="p" autocomplete="new-password"><button id="go">Join</button></form>',
@@ -75,6 +77,7 @@ module.exports = ({ C, app }) => {
     if (files[u]) { r.setHeader('content-type', 'application/octet-stream'); r.setHeader('content-disposition', 'attachment'); r.end(files[u]); return; }
     r.setHeader('content-type', 'text/html; charset=utf-8');
     if (u === '/icon.svg') { r.setHeader('content-type', 'image/svg+xml'); r.end('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" rx="4" fill="#0a7d4f"/></svg>'); return; }
+    if (u === '/again') { q.resume(); r.end('<!doctype html>' + pages['/change-again'].replace('Change it', 'Change it again')); return; }
     if (u === '/err') { q.resume(); r.end('<!doctype html><title>Sorry</title><h1>That did not work. Go back and try again.</h1>'); return; }
     if (u === '/known') { q.resume(); r.end('<!doctype html>' + login('Known', '<p>This e-mail is already registered</p>')); return; }
     if (u === '/in-both') { q.resume(); r.end('<!doctype html>' + pages['/both'].replace('Both', 'Both again')); return; }

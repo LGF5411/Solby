@@ -189,7 +189,9 @@ function computeLayer() {
   if (t && t.blocked) return { kind: 'guard', mode: 'float', key: 'guard' + t.id + t.blocked.host };
   if (ask) return { kind: 'dlask', mode: 'float', key: 'dlask' + ask.id, data: { id: ask.id } };
   if (list) return { kind: 'pw', mode: 'float', key: 'pw' + S.pwCard.key, data: S.pwCard };
-  if (S.toast) return { kind: 'toast', mode: 'float', key: 'toast' + S.toast.id };
+  // Somebody is correcting the name in the "Save?" card: a message must not take it away from under the hands.
+  const busy = save && S.layerKey === 'pwsave:pwsave' + save.id && C.overlay.webContents.isFocused();
+  if (S.toast && !busy) return { kind: 'toast', mode: 'float', key: 'toast' + S.toast.id };
   if (S.fullscreen) return null;
   if (save) return { kind: 'pwsave', mode: 'float', key: 'pwsave' + save.id, data: save };
   if (S.summary) return { kind: 'summary', mode: 'float', key: 'summary' };
@@ -209,6 +211,8 @@ function syncLayer(layer) {
     if (layer.mode === 'modal' && size !== S.layerSize) { S.layerSize = size; overlayAttach({ x: 0, y: 0, w: S.winSize.w, h: S.winSize.h }); }
     return;
   }
+  // A question came in the middle of a word in the find bar: the bar takes the keyboard back after it, unless the person clicks into the page (tabs.js).
+  if (S.pop && S.pop.kind === 'find' && S.layerKey.startsWith('find:') && C.overlay.webContents.isFocused()) S.pop.seen = false;
   S.layerKey = key;
   S.layerSize = S.winSize.w + 'x' + S.winSize.h;
   if (layer.mode === 'modal') {

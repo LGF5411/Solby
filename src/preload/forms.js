@@ -40,7 +40,9 @@ if (/^https?:$/.test(location.protocol)) {
   const low = (s) => s.replace(/([a-zа-я])([A-ZА-Я])/g, '$1 $2').replace(/[\s_-]+/g, ' ').trim().toLowerCase();
   const say = (n) => (n && !(n.childElementCount > 7) ? n.textContent.slice(0, 200).trim().slice(0, 60) : '');
   const auto = (el) => attr(el, 'autocomplete').toLowerCase();
-  const up = (n) => n.parentNode || n.host || null;
+  // Past the form: a field named "parentNode" stands in front of the real one, and the way up would never end.
+  const parent = Object.getOwnPropertyDescriptor(Node.prototype, 'parentNode').get;
+  const up = (n) => parent.call(n) || n.host || null;
   const holds = (box, n) => { while (n && n !== box) n = up(n); return !!n; };
 
   // The words just before a field, for pages without labels: "Login: [    ]", or the neighbouring cell of a table.
@@ -78,10 +80,10 @@ if (/^https?:$/.test(location.protocol)) {
     const ac = auto(el);
     if (/cc-|one-time-code/.test(ac) || (el.maxLength > 0 && el.maxLength < 5)) return true;
     if (/(current|new)-password/.test(ac)) return false;
-    return attr(el, 'inputmode') === 'numeric' || /^(\[0-9\]|\\d)/.test(attr(el, 'pattern')) || CODE.test(names(el)) || (el.type === 'password' && LONE.test(names(el)) && !alone(el));
+    return attr(el, 'inputmode') === 'numeric' || /^(\[0-9\]|\\d)/.test(attr(el, 'pattern')) || CODE.test(names(el)) || (el.type === 'password' && LONE.test(names(el)) && ((el.maxLength > 0 && el.maxLength < 9) || !alone(el)));
   };
   // "User name" and "Access code": the only secret beside a name is a password, however it is called.
-  const alone = (el) => { const near = [...(el.form || document).querySelectorAll('input')].filter((x) => x !== el && x.checkVisibility()); return !near.some((x) => x.type === 'password') && near.some((x) => TEXT.test(x.type) && rank(x) > 0); };
+  const alone = (el) => { const near = [...(el.form || document).querySelectorAll('input')].filter((x) => x !== el && x.checkVisibility()); return !near.some((x) => x.type === 'password') && near.some((x) => TEXT.test(x.type) && !x.readOnly && !x.disabled && rank(x) > 0 && order(x, el) < 0); };
 
   // Every text and password field of this frame in reading order, shadow roots included.
   const chain = (n) => { const c = []; while (n) { c.unshift(n); n = n.getRootNode().host; } return c; };
@@ -115,7 +117,7 @@ if (/^https?:$/.test(location.protocol)) {
       if (n.nodeType !== 1) continue;
       const s = getComputedStyle(n);
       alpha *= s.opacity;
-      if (inside || n === el || n.parentNode === document || n === document.body) continue;
+      if (inside || n === el || parent.call(n) === document || n === document.body) continue;
       if (/hidden|clip/.test(s.overflow) && apart(r, n.getBoundingClientRect())) return false;
       if (s.position === 'fixed' && apart(screen, n.getBoundingClientRect())) return false;
     }

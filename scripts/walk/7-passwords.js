@@ -515,7 +515,7 @@ module.exports = async ({ C, S, base, step, ok, until, shell, over, page, wait }
       await until(async () => (await page('document.getElementById("p").value', t)) === pass);
       S.toast = S.toastRun = null;
       await click('#go', t);
-      return { t, pass, old, stays: () => V().secret(id) === old, now: () => V().secret(id), note: () => V().get(id).note };
+      return { t, id, pass, old, stays: () => V().secret(id) === old, now: () => V().secret(id), note: () => V().get(id).note };
     };
     let x = await go('/join-known', 'Join known');
     await until(() => x.t.title === 'Known');
@@ -533,12 +533,39 @@ module.exports = async ({ C, S, base, step, ok, until, shell, over, page, wait }
     x = await go('/spa-change', 'Settings of an app', true);
     ok(await until(() => kind() === 'pwsave') && x.stays(), 'an app that empties its fields: a question, and the old one stays');
     C.closeTab(x.t.id, true);
-    // A change proven by the old password and a new page after it: done without a question. Were it a refusal, the old one is in the note.
+    // "Did not work, go back" looks like success. Even after "Update" the old one is there, and the person's own note stays as it was.
     x = await go('/change-err', 'Change err', true);
-    ok(await until(() => x.now() === x.pass) && kind() !== 'pwsave' && x.note().includes(x.old), 'a change with a new page after it goes without a question, and the old one is kept in the note', [kind(), x.note()]);
+    V().edit(x.id, { note: 'Codes:\n\n1111' });
+    ok(await until(() => kind() === 'pwsave') && x.stays(), 'a message instead of the form: a question, and the old one stays', kind());
+    await press('save');
+    ok(await until(() => x.now() === x.pass) && x.note().includes(x.old) && x.note().endsWith('Codes:\n\n1111'), 'after "Update" the old one is in the note, above what the person wrote', x.note());
     await until(() => S.toastRun);
     S.toastRun();
-    ok(await until(() => x.stays()) && !x.note(), 'and can be taken back', x.note());
+    ok(await until(() => x.stays()) && x.note() === 'Codes:\n\n1111' && V().list().some((y) => V().secret(y.id) === x.pass), 'Undo brings it back and does not throw the new one away', x.note());
+    C.closeTab(x.t.id, true);
+    // The form came back with an error, and the person leaves. Then the same once more: the first password must still be somewhere.
+    x = await go('/change-again', 'Change it', true);
+    ok(await until(() => x.t.title === 'Change it again'), 'the form comes back with an error');
+    await wait(1800);
+    ok(x.stays() && kind() !== 'pwsave', 'nobody asks yet', kind());
+    await click('#home', x.t);
+    ok(await until(() => kind() === 'pwsave') && x.stays(), 'leaving brings the question, and nothing is replaced before the answer', kind());
+    await press('save');
+    await until(() => x.now() === x.pass);
+    V().edit(x.id, { pass: 'Second-1' });
+    C.go(x.t, new URL(x.t.url).origin + '/change-again');
+    await until(() => !x.t.loading && x.t.title === 'Change it');
+    await wait(400);
+    await type('o', 'Second-1', x.t);
+    await type('p', 'Third-1', x.t);
+    await type('p2', 'Third-1', x.t);
+    await click('#go', x.t);
+    await until(() => x.t.title === 'Change it again');
+    await wait(1200);
+    await click('#home', x.t);
+    await until(() => kind() === 'pwsave');
+    await press('save');
+    ok(await until(() => x.now() === 'Third-1') && x.note().includes(x.old) && x.note().includes('Second-1'), 'two changes in a row keep both old ones', x.note());
     C.closeTab(x.t.id, true);
   }, 0);
 
@@ -583,6 +610,71 @@ module.exports = async ({ C, S, base, step, ok, until, shell, over, page, wait }
     ok(await until(() => kind() === 'pw' && S.overlayOn), 'the list is open');
     find();
     ok(await until(() => kind() === 'find' && C.overlay.webContents.isFocused()) && (await until(() => over('document.activeElement.localName').then((x) => x === 'input'))), 'Ctrl+F still opens the bar and takes the keyboard', kind());
+    C.closePop();
+    C.closeTab(t.id, true);
+  }, 0);
+
+  await step('p33-twins', async () => {
+    // Two accounts of one site with the same password.
+    const o = named('twins');
+    const add = (user) => V().change(() => V().add({ origin: o, user, pass: 'Same-1', used: C.now() }));
+    const boris = add('boris@x.ee'), anna = add('anna@x.ee');
+    const go = async (path, title) => {
+      const t = C.addTab({ url: o + path });
+      await until(() => !t.loading && t.title === title);
+      await wait(400);
+      await type('o', 'Same-1', t);
+      await click('#p', t);
+      await until(() => S.pwCard && S.pwCard.pass);
+      const pass = S.pwCard.pass;
+      await press('make');
+      await until(async () => (await page('document.getElementById("p").value', t)) === pass);
+      await click('#go', t);
+      await until(() => kind() === 'pwsave');
+      return { t, pass };
+    };
+    let x = await go('/change', 'Change');
+    ok(C.pwSaveCard(x.t).user === '', 'nothing tells whose password was changed: the name is left to the person', C.pwSaveCard(x.t));
+    await press('save');
+    await until(() => kind() !== 'pwsave');
+    ok(V().secret(boris) === 'Same-1' && V().secret(anna) === 'Same-1', 'and a blind press changes neither');
+    C.closeTab(x.t.id, true);
+    x = await go('/change-named', 'Change named');
+    ok(C.pwSaveCard(x.t).user === 'boris@x.ee', 'with a name in the form it is that account', C.pwSaveCard(x.t));
+    await press('save');
+    ok(await until(() => V().secret(boris) === x.pass) && V().secret(anna) === 'Same-1', 'and only that one changes');
+    C.closeTab(x.t.id, true);
+  }, 0);
+
+  await step('p34-interrupted', async () => {
+    // A message or a new window size in the middle of a word.
+    const t = await open('/login', 'Login');
+    await type('u', 'zoe@example.com', t);
+    await type('p', 'Zoe-pass-1', t);
+    await click('#go', t);
+    await until(() => kind() === 'pwsave' && S.overlayOn);
+    await wait(400);
+    ok(await until(() => { if (C.overlay.webContents.isFocused()) return over('document.getElementById("pwuser").focus(), document.activeElement.id === "pwuser"'); C.overlay.webContents.focus(); return false; }), 'the name in the card can be corrected');
+    const letters = async (s) => { for (const c of s) { C.overlay.webContents.sendInputEvent({ type: 'char', keyCode: c }); await wait(40); } };
+    await over('document.getElementById("pwuser").select()');
+    await letters('zoe');
+    C.toast('Downloaded', 'i-key');
+    await wait(300);
+    const [w, h] = C.win.getSize();
+    C.win.setSize(w - 60, h - 40);
+    await wait(500);
+    await letters('2');
+    ok(await until(() => over('document.getElementById("pwuser").value').then((x) => x === 'zoe2')), 'the name being written outlives a message and a new window size', await over('(document.getElementById("pwuser")||{}).value'));
+    await press('save');
+    ok(await until(() => V().list().some((x) => x.user === 'zoe2')), 'and is saved as written');
+    C.handleKey({ type: 'keyDown', key: 'f', code: 'KeyF', control: true }, 'page');
+    await until(() => kind() === 'find' && S.overlayOn && C.overlay.webContents.isFocused());
+    await wait(300);
+    await letters('wel');
+    C.win.setSize(w, h);
+    await wait(500);
+    await letters('come');
+    ok(await until(() => over('document.querySelector(".findbox input").value').then((x) => x === 'welcome')), 'so does a word in the find bar');
     C.closePop();
     C.closeTab(t.id, true);
   }, 0);
